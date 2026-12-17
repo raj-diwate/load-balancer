@@ -46,6 +46,7 @@ public final class Main {
                       --health-interval-ms <n>  active check interval, default 2000 (0 = off)
                       --slow-start-ms <n>       ramp-up after recovery, default 30000
                       --max-retries <n>         retries on other backends, default 2
+                      --admin-port <n>          /metrics and /admin/status, default 9090 (-1 = off)
                       --connect-timeout-ms <n>  default 1000
                       --read-timeout-ms <n>     default 5000
                       --max-body-bytes <n>      default 10485760
@@ -68,6 +69,7 @@ public final class Main {
                 .withProxy(proxy)
                 .withHealthCheck(health)
                 .withSlowStart(Duration.ofMillis(Long.parseLong(opts.getOrDefault("slow-start-ms", "30000"))))
+                .withAdminPort(Integer.parseInt(opts.getOrDefault("admin-port", "9090")))
                 .withRetry(new RetryPolicy(Integer.parseInt(opts.getOrDefault("max-retries", "2")), true,
                         RetryPolicy.defaults().retryOnStatuses()));
 

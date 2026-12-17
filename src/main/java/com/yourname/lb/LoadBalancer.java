@@ -1,11 +1,13 @@
 package com.yourname.lb;
 
+import com.yourname.lb.admin.AdminServer;
 import com.yourname.lb.backend.Backend;
 import com.yourname.lb.backend.BackendPool;
 import com.yourname.lb.backend.BackendSpec;
 import com.yourname.lb.backend.SlowStart;
 import com.yourname.lb.health.ActiveHealthChecker;
 import com.yourname.lb.health.PassiveHealthTracker;
+import com.yourname.lb.metrics.MetricsRegistry;
 import com.yourname.lb.proxy.BackendTransport;
 import com.yourname.lb.proxy.HttpClientTransport;
 import com.yourname.lb.proxy.PoolBackendSelector;
@@ -41,6 +43,9 @@ public final class LoadBalancer implements AutoCloseable {
     private final BackendTransport healthTransport;
     private final ActiveHealthChecker healthChecker;
     private final ProxyServer proxyServer;
+    private final MetricsRegistry metrics;
+    private final SlowStart slowStart;
+    private final AdminServer adminServer; // null when disabled
 
     public LoadBalancer(LbOptions options, List<BackendSpec> backends, LoadBalancingStrategy strategy)
             throws IOException {
@@ -52,15 +57,18 @@ public final class LoadBalancer implements AutoCloseable {
         this.options = options;
         this.ticker = ticker;
         this.pool = new BackendPool(backends.stream().map(this::newBackend).toList());
-        this.selector = new PoolBackendSelector(pool, strategy, new SlowStart(options.slowStart(), ticker));
+        this.metrics = new MetricsRegistry(ticker, 60);
+        this.slowStart = new SlowStart(options.slowStart(), ticker);
+        this.selector = new PoolBackendSelector(pool, strategy, slowStart);
         this.transport = new HttpClientTransport(options.proxy().connectTimeout());
         this.healthTransport = new HttpClientTransport(options.healthCheck().timeout());
         this.healthChecker = new ActiveHealthChecker(pool, healthTransport, options.healthCheck());
         PassiveHealthTracker passive = new PassiveHealthTracker(options.serverErrorsAreFailures());
         RetryExecutor executor = new RetryExecutor(selector, transport, options.proxy(), options.retry(),
-                passive, RetryExecutor.RetryListener.NONE);
+                passive, metrics);
         this.proxyServer = new ProxyServer(options.proxy().port(),
-                new ProxyHandler(executor, options.proxy(), passive));
+                new ProxyHandler(executor, options.proxy(), passive, metrics));
+        this.adminServer = options.adminPort() >= 0 ? new AdminServer(options.adminPort(), this) : null;
     }
 
     /** Creates a live backend with this load balancer's circuit breaker settings and clock. */
@@ -70,12 +78,28 @@ public final class LoadBalancer implements AutoCloseable {
 
     public LoadBalancer start() {
         healthChecker.start();
+        if (adminServer != null) {
+            adminServer.start();
+        }
         proxyServer.start();
         return this;
     }
 
     public int port() {
         return proxyServer.port();
+    }
+
+    /** Admin port actually bound, or -1 if the admin server is disabled. */
+    public int adminPort() {
+        return adminServer == null ? -1 : adminServer.port();
+    }
+
+    public MetricsRegistry metrics() {
+        return metrics;
+    }
+
+    public SlowStart slowStart() {
+        return slowStart;
     }
 
     public BackendPool pool() {
@@ -136,6 +160,9 @@ public final class LoadBalancer implements AutoCloseable {
     public void stop(int graceSeconds) {
         healthChecker.close();
         proxyServer.stop(graceSeconds);
+        if (adminServer != null) {
+            adminServer.close(); // last, so metrics stay scrapeable while draining
+        }
         transport.close();
         healthTransport.close();
     }

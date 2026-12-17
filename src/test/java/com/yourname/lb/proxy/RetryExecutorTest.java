@@ -49,7 +49,12 @@ class RetryExecutorTest {
     private RetryExecutor executor(BackendPool pool, int maxRetries) {
         return new RetryExecutor(new PoolBackendSelector(pool, new RoundRobinStrategy()), transport,
                 ProxySettings.defaults(0), new RetryPolicy(maxRetries, true, Set.of(502, 503, 504)),
-                new PassiveHealthTracker(true), (b, reason) -> retries.add(b.id() + ":" + reason));
+                new PassiveHealthTracker(true), new ProxyMetrics() {
+                    @Override
+                    public void onRetry(Backend failed, String reason) {
+                        retries.add(failed.id() + ":" + reason);
+                    }
+                });
     }
 
     private static RequestContext req(String method) {
@@ -87,7 +92,7 @@ class RetryExecutorTest {
         ForwardResult.Success s = (ForwardResult.Success) result;
         assertThat(s.backend().id()).isNotEqualTo("b1"); // any other backend
         assertThat(s.attempts()).isEqualTo(2);
-        assertThat(retries).containsExactly("b1:CONNECT_FAILED");
+        assertThat(retries).containsExactly("b1:connect_failed");
         assertThat(pool.find("b1").orElseThrow().breaker().consecutiveFailures()).isEqualTo(1); // passive saw it
         s.close();
         assertThat(pool.all()).allSatisfy(b -> assertThat(b.activeRequests()).isZero());

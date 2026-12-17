@@ -38,11 +38,14 @@ public final class ProxyHandler implements HttpHandler {
     private final RetryExecutor executor;
     private final ProxySettings settings;
     private final PassiveHealthTracker passive;
+    private final ProxyMetrics metrics;
 
-    public ProxyHandler(RetryExecutor executor, ProxySettings settings, PassiveHealthTracker passive) {
+    public ProxyHandler(RetryExecutor executor, ProxySettings settings, PassiveHealthTracker passive,
+                        ProxyMetrics metrics) {
         this.executor = executor;
         this.settings = settings;
         this.passive = passive;
+        this.metrics = metrics;
     }
 
     /** Mutable per-request facts for the access log. */
@@ -83,6 +86,7 @@ public final class ProxyHandler implements HttpHandler {
                 exchange.getRequestHeaders().getFirst(HeaderPolicy.X_REQUEST_ID));
         Outcome outcome = new Outcome();
         boolean aborted = false;
+        metrics.onRequestStart();
         try {
             process(exchange, requestId, start, outcome);
         } catch (ResponseAbortedException e) {
@@ -105,7 +109,9 @@ public final class ProxyHandler implements HttpHandler {
             if (!aborted) {
                 exchange.close();
             }
-            long micros = (System.nanoTime() - start) / 1_000;
+            long nanos = System.nanoTime() - start;
+            metrics.onRequestEnd(outcome.status, nanos, aborted && outcome.status != CLIENT_CLOSED_REQUEST);
+            long micros = nanos / 1_000;
             access.info("{} {} {} {} -> {} {} {}us attempts={}{}", requestId, remoteIp(exchange),
                     exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
                     outcome.backendId, outcome.status, micros, outcome.attempts, aborted ? " ABORTED" : "");
@@ -181,6 +187,7 @@ public final class ProxyHandler implements HttpHandler {
                 log.warn("[{}] Response from {} broke mid-body ({}): {}", ctx.requestId(), s.backend().id(),
                         failure, e.toString());
                 passive.onError(s.backend(), failure);
+                metrics.onUpstreamError(s.backend(), failure);
                 throw new ResponseAbortedException(e);
             }
             if (n < 0) {

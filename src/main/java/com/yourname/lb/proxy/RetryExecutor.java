@@ -36,29 +36,21 @@ public final class RetryExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(RetryExecutor.class);
 
-    /** Notified on each retry (stage 5 counts them in metrics). */
-    @FunctionalInterface
-    public interface RetryListener {
-        void onRetry(Backend failed, String reason);
-
-        RetryListener NONE = (b, r) -> { };
-    }
-
     private final BackendSelector selector;
     private final BackendTransport transport;
     private final ProxySettings settings;
     private final RetryPolicy policy;
     private final PassiveHealthTracker passive;
-    private final RetryListener retryListener;
+    private final ProxyMetrics metrics;
 
     public RetryExecutor(BackendSelector selector, BackendTransport transport, ProxySettings settings,
-                         RetryPolicy policy, PassiveHealthTracker passive, RetryListener retryListener) {
+                         RetryPolicy policy, PassiveHealthTracker passive, ProxyMetrics metrics) {
         this.selector = selector;
         this.transport = transport;
         this.settings = settings;
         this.policy = policy;
         this.passive = passive;
-        this.retryListener = retryListener;
+        this.metrics = metrics;
     }
 
     public ForwardResult execute(RequestContext ctx) throws InterruptedException {
@@ -73,7 +65,11 @@ public final class RetryExecutor {
                 if (heldResponse != null) {
                     return heldResponse;
                 }
-                return lastFailure != null ? lastFailure : ForwardResult.Failure.noBackend(attempt - 1);
+                if (lastFailure != null) {
+                    return lastFailure;
+                }
+                metrics.onNoBackend();
+                return ForwardResult.Failure.noBackend(attempt - 1);
             }
             if (heldResponse != null) {
                 closeQuietly(heldResponse); // another backend will answer instead
@@ -84,17 +80,19 @@ public final class RetryExecutor {
             boolean last = attempt == maxAttempts;
 
             ForwardResponse response;
+            long sentAt = System.nanoTime();
             try {
                 response = transport.send(toBackendRequest(ctx, backend));
             } catch (IOException e) {
                 backend.release();
                 UpstreamFailure failure = UpstreamFailure.classify(e);
                 passive.onError(backend, failure);
+                metrics.onUpstreamError(backend, failure);
                 lastFailure = ForwardResult.Failure.upstream(failure, backend, attempt);
                 if (!last && policy.mayRetry(ctx, failure)) {
                     log.info("[{}] {} {} failed on {} ({}), retrying on another backend",
                             ctx.requestId(), ctx.method(), ctx.rawPath(), backend.id(), failure);
-                    retryListener.onRetry(backend, failure.name());
+                    metrics.onRetry(backend, failure.name().toLowerCase(java.util.Locale.ROOT));
                     continue;
                 }
                 log.warn("[{}] {} {} failed on {}: {} ({}), not retrying{}", ctx.requestId(), ctx.method(),
@@ -107,10 +105,11 @@ public final class RetryExecutor {
             }
 
             passive.onResponse(backend, response.status());
+            metrics.onUpstreamResponse(backend, response.status(), System.nanoTime() - sentAt);
             ForwardResult.Success success = new ForwardResult.Success(backend, response, attempt);
             if (!last && policy.mayRetry(ctx, response.status())) {
                 log.info("[{}] {} answered {}, retrying on another backend", ctx.requestId(), backend.id(), response.status());
-                retryListener.onRetry(backend, "HTTP " + response.status());
+                metrics.onRetry(backend, "http_" + response.status());
                 heldResponse = success;
                 continue;
             }
