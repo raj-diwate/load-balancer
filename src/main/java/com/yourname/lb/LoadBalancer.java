@@ -99,9 +99,23 @@ public final class LoadBalancer implements AutoCloseable {
         PassiveHealthTracker passive = new PassiveHealthTracker(options.serverErrorsAreFailures());
         this.retryExecutor = new RetryExecutor(new StickyBackendSelector(selector, pool, sticky), transport,
                 options.proxy(), options.retry(), passive, metrics);
-        this.proxyServer = new ProxyServer(options.proxy().port(),
-                new ProxyHandler(retryExecutor, options.proxy(), passive, metrics, sticky));
-        this.adminServer = options.adminPort() >= 0 ? new AdminServer(options.adminPort(), this) : null;
+        ProxyServer proxy = null;
+        try {
+            // Binding a port is what usually fails ("Address already in use"). If it does, release
+            // what was already created instead of leaking client threads.
+            proxy = new ProxyServer(options.proxy().port(),
+                    new ProxyHandler(retryExecutor, options.proxy(), passive, metrics, sticky));
+            this.adminServer = options.adminPort() >= 0 ? new AdminServer(options.adminPort(), this) : null;
+        } catch (IOException | RuntimeException e) {
+            if (proxy != null) {
+                proxy.close();
+            }
+            healthChecker.close();
+            transport.close();
+            healthTransport.close();
+            throw e;
+        }
+        this.proxyServer = proxy;
     }
 
     /** Builds a load balancer from a parsed config. */

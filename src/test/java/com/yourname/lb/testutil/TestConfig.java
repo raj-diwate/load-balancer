@@ -14,6 +14,8 @@ public final class TestConfig {
     private final Map<String, String> backends = new LinkedHashMap<>();
     private String extra = "";
     private String server = "server: { port: 0, adminPort: 0 }";
+    private String healthCheck = "healthCheck: { enabled: false }";
+    private String slowStart = "slowStart: { durationMs: 0 }";
 
     public static TestConfig create() {
         return new TestConfig();
@@ -34,6 +36,16 @@ public final class TestConfig {
         return this;
     }
 
+    public TestConfig healthCheck(String yaml) {
+        this.healthCheck = yaml;
+        return this;
+    }
+
+    public TestConfig slowStart(String yaml) {
+        this.slowStart = yaml;
+        return this;
+    }
+
     /** Extra top-level YAML (e.g. "strategy: least-connections"). */
     public TestConfig extra(String yaml) {
         this.extra = yaml;
@@ -41,10 +53,7 @@ public final class TestConfig {
     }
 
     public String yaml() {
-        String s = server + "\n" + """
-                healthCheck: { enabled: false }
-                slowStart: { durationMs: 0 }
-                """;
+        String s = server + "\n" + healthCheck + "\n" + slowStart + "\n";
         return s + extra + "\nbackends:\n" + backends.values().stream().collect(Collectors.joining("\n")) + "\n";
     }
 

@@ -66,6 +66,7 @@ public final class RetryExecutor {
         Set<Backend> tried = new HashSet<>();
         ForwardResult.Success heldResponse = null; // a retryable 5xx kept in case nobody else can answer
         ForwardResult.Failure lastFailure = null;
+        IOException lastError = null;
         int maxAttempts = 1 + policy.maxRetries();
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -75,6 +76,11 @@ public final class RetryExecutor {
                     return heldResponse;
                 }
                 if (lastFailure != null) {
+                    // A retry was allowed but there was nowhere else to go: this becomes the
+                    // client's 502/504, so it must be visible at WARN like any other final failure.
+                    log.warn("[{}] {} {} failed on {} ({}), no other backend to retry on",
+                            ctx.requestId(), ctx.method(), ctx.rawPath(), lastFailure.backendId(),
+                            lastError != null ? lastError.toString() : lastFailure.message());
                     return lastFailure;
                 }
                 metrics.onNoBackend();
@@ -94,6 +100,7 @@ public final class RetryExecutor {
                 response = transport.send(toBackendRequest(ctx, backend));
             } catch (IOException e) {
                 backend.release();
+                lastError = e;
                 UpstreamFailure failure = UpstreamFailure.classify(e);
                 passive.onError(backend, failure);
                 metrics.onUpstreamError(backend, failure);

@@ -52,17 +52,29 @@ public final class TestBackend implements AutoCloseable {
     private volatile long healthDelayMs = 0;
     private final AtomicInteger healthChecks = new AtomicInteger();
 
-    private TestBackend(String name) throws IOException {
+    private TestBackend(String name, int port) throws IOException {
         this.name = name;
         this.responder = (ex, req) -> text(ex, 200, "hello from " + name);
-        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 128);
+        // Backlog 1024, like the demo backend and typical servers. With 128, a burst of 500
+        // simultaneous connections overflowed the kernel accept queue under load: SYNs were dropped
+        // and retransmitted after ~1 s, past the LB's 1 s connect timeout (see ProxyIT concurrency test).
+        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 1024);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/", this::handle);
         server.start();
     }
 
     public static TestBackend start(String name) throws IOException {
-        return new TestBackend(name);
+        return new TestBackend(name, 0);
+    }
+
+    /** Start on a specific port, e.g. to bring a "crashed" backend back at the same address. */
+    public static TestBackend start(String name, int port) throws IOException {
+        return new TestBackend(name, port);
+    }
+
+    public int port() {
+        return server.getAddress().getPort();
     }
 
     public TestBackend respondWith(Responder r) {

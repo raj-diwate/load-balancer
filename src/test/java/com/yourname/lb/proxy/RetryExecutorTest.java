@@ -202,6 +202,16 @@ class RetryExecutorTest {
     }
 
     @Test
+    void unexpectedExceptionStillReleasesTheSlot() throws Exception {
+        BackendPool pool = pool(1);
+        when(transport.send(any())).thenThrow(new IllegalStateException("bug"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> executor(pool, 2).execute(req("GET")))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(pool.all().get(0).activeRequests()).isZero(); // least-connections isn't poisoned
+    }
+
+    @Test
     void zeroRetriesMeansOneAttempt() throws Exception {
         BackendPool pool = pool(3);
         when(transport.send(any())).thenThrow(new ConnectException("refused"));

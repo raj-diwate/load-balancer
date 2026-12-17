@@ -286,11 +286,16 @@ class ProxyIT {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<Integer>> results = new ArrayList<>();
             for (int i = 0; i < n; i++) {
-                results.add(pool.submit(() -> client.send(HttpRequest.newBuilder(url(lb, "/c")).build(),
-                        HttpResponse.BodyHandlers.ofString()).statusCode()));
+                results.add(pool.submit(() -> {
+                    HttpResponse<String> r = client.send(HttpRequest.newBuilder(url(lb, "/c")).build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    // On failure, say why (the LB's JSON error explains it), not just "502".
+                    assertThat(r.statusCode()).as("response body: %s", r.body()).isEqualTo(200);
+                    return r.statusCode();
+                }));
             }
             for (Future<Integer> f : results) {
-                assertThat(f.get()).isEqualTo(200);
+                f.get();
             }
         }
         long elapsedMs = (System.nanoTime() - start) / 1_000_000;

@@ -163,6 +163,26 @@ class HealthCheckIT {
         assertThat(resp.headers().firstValue("Retry-After")).hasValue("1");
     }
 
+    /**
+     * If a scheduled task throws, ScheduledExecutorService silently cancels all future runs.
+     * The checker must survive a failing round and keep checking.
+     */
+    @Test
+    void aFailingRoundDoesNotStopHealthChecking() throws Exception {
+        TestBackend b = TestBackend.start("b1");
+        toClose.add(b);
+        Backend backend = new Backend("b1", b.uri());
+        com.yourname.lb.backend.BackendPool pool = org.mockito.Mockito.mock(com.yourname.lb.backend.BackendPool.class);
+        org.mockito.Mockito.when(pool.all())
+                .thenThrow(new IllegalStateException("boom"))
+                .thenReturn(List.of(backend));
+        try (var transport = new com.yourname.lb.proxy.HttpClientTransport(Duration.ofSeconds(1));
+             var checker = new ActiveHealthChecker(pool, transport, fastChecks())) {
+            checker.start();
+            await().atMost(Duration.ofSeconds(3)).until(() -> b.healthCheckCount() >= 3);
+        }
+    }
+
     @Test
     void healthChecksRunRepeatedlyOnEveryBackend() throws Exception {
         start(3, fastChecks(), CircuitBreakerSettings.defaults());

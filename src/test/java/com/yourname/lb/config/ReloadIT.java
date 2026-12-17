@@ -141,6 +141,47 @@ class ReloadIT {
     }
 
     @Test
+    void everyRestartOnlySectionIsReported() throws Exception {
+        start(TestConfig.create().backend("a", A, 1));
+
+        ReloadResult r = lb.reload(TestConfig.create().backend("a", A, 1)
+                .server("server: { port: 0, adminPort: 0, maxRequestBodyBytes: 99 }")
+                .extra("timeouts: { connectMs: 7 }").parse());
+        assertThat(r.restartRequired()).containsExactlyInAnyOrder("server.maxRequestBodyBytes", "timeouts");
+
+        // healthCheck / slowStart / ports: TestConfig fixes healthCheck and slowStart, so edit the YAML text
+        String yaml = TestConfig.create().backend("a", A, 1).yaml()
+                .replace("healthCheck: { enabled: false }", "healthCheck: { enabled: false, path: /ping }")
+                .replace("slowStart: { durationMs: 0 }", "slowStart: { durationMs: 5 }")
+                .replace("server: { port: 0, adminPort: 0 }", "server: { port: 0, adminPort: 19999 }");
+        ReloadResult r2 = lb.reload(ConfigLoader.parse(yaml, "t"));
+        assertThat(r2.restartRequired()).contains("healthCheck", "slowStart", "server ports");
+    }
+
+    @Test
+    void drainTimeoutAndAdminTokenAreHot() throws Exception {
+        start(TestConfig.create().backend("a", A, 1));
+
+        ReloadResult r = lb.reload(TestConfig.create().backend("a", A, 1)
+                .server("server: { port: 0, adminPort: 0, adminToken: rotated }")
+                .extra("drain: { timeoutMs: 1234 }").parse());
+
+        assertThat(lb.adminToken()).isEqualTo("rotated");
+        assertThat(lb.drainTimeout()).isEqualTo(Duration.ofMillis(1234));
+        assertThat(r.applied()).contains("admin token changed", "drain timeout -> 1234 ms");
+    }
+
+    @Test
+    void trailingSlashInUrlIsNotAUrlChange() throws Exception {
+        start(TestConfig.create().backend("a", A, 1));
+        Backend a = lb.pool().find("a").orElseThrow();
+
+        lb.reload(TestConfig.create().backend("a", URI.create(A + "/"), 1).parse());
+
+        assertThat(lb.pool().find("a")).containsSame(a);
+    }
+
+    @Test
     void identicalReloadChangesNothing() throws Exception {
         TestConfig cfg = TestConfig.create().backend("a", A, 1);
         start(cfg);

@@ -135,6 +135,57 @@ class AdminApiIT {
     }
 
     @Test
+    void deleteWithCustomDrainTimeout() throws Exception {
+        lb.pool().find("b2").orElseThrow().acquire(); // a request that never finishes
+
+        HttpResponse<String> r = call("DELETE", "/admin/backends/b2?timeoutMs=100", null);
+        assertThat(r.statusCode()).isEqualTo(202);
+        assertThat(json.readTree(r.body()).path("drainTimeoutMs").asLong()).isEqualTo(100);
+        await().atMost(Duration.ofSeconds(3)).until(() -> lb.pool().find("b2").isEmpty()); // forced after timeout
+
+        assertThat(call("DELETE", "/admin/backends/b1?timeoutMs=soon", null).statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void routingEdges() throws Exception {
+        assertThat(call("POST", "/admin/status", null).statusCode()).isEqualTo(405);
+        assertThat(call("GET", "/admin/reload", null).statusCode()).isEqualTo(405);
+        assertThat(call("PUT", "/admin/backends", null).statusCode()).isEqualTo(405);
+        assertThat(call("POST", "/admin/backends/b1/explode", null).statusCode()).isEqualTo(404);
+        assertThat(call("GET", "/admin/backends/b1/drain", null).statusCode()).isEqualTo(405);
+        assertThat(call("POST", "/admin/backends/b1/drain/x", null).statusCode()).isEqualTo(404);
+        assertThat(call("POST", "/admin/backends", "").statusCode()).isEqualTo(400); // empty body
+
+        HttpResponse<String> head = call("HEAD", "/metrics", null);
+        assertThat(head.statusCode()).isEqualTo(200);
+        assertThat(head.body()).isEmpty();
+    }
+
+    @Test
+    void tokenRotatedByReloadTakesEffectImmediately() throws Exception {
+        Files.writeString(configFile, config(backends).replace("adminToken: " + TOKEN, "adminToken: rotated"));
+        assertThat(call("POST", "/admin/reload", null).statusCode()).isEqualTo(200);
+
+        assertThat(call("POST", "/admin/backends/b1/drain", null).statusCode()).isEqualTo(401); // old token
+        HttpResponse<String> ok = client.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + lb.adminPort() + "/admin/backends/b1/drain"))
+                .header("Authorization", "Bearer rotated").POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(ok.statusCode()).isEqualTo(202);
+    }
+
+    @Test
+    void reloadWithoutConfigFileIsAConflict() throws Exception {
+        try (LoadBalancer noFile = LoadBalancer.fromConfig(com.yourname.lb.config.ConfigLoader.parse(
+                TestConfig.create().backend(backends.get(0)).yaml(), "t")).start()) {
+            HttpResponse<String> r = client.send(HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + noFile.adminPort() + "/admin/reload"))
+                    .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(r.statusCode()).isEqualTo(409);
+        }
+    }
+
+    @Test
     void reloadEndpointAppliesFileOrExplainsWhyNot() throws Exception {
         TestBackend b3 = TestBackend.start("b3");
         backends.add(b3);

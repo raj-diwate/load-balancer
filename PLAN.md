@@ -267,3 +267,17 @@ Single file, JDK only, run with `java demo-backends/DemoBackend.java --port 9001
 - Benchmark table (req/s, p50/p99) and a failover run with 0 failed requests.
 - README: Mermaid diagram, setup, config reference, design decisions, trade-offs.
 - Resume bullet + interview Q&A document.
+
+---
+
+## 7. Known limitations found during development (for the README)
+
+- **No per-backend connection cap.** Each concurrent request may open a new connection to a
+  backend, so a burst of N client requests can mean N simultaneous TCP connects to one server.
+  Found in stage 7: 500 concurrent requests overflowed a test backend's accept queue (backlog
+  128); the kernel dropped SYNs (`ListenOverflows` in /proc/net/netstat rose), the retransmit
+  came after ~1 s, past the 1 s connect timeout, and clients got 502. Production LBs bound
+  this (Envoy `max_connections` / `max_pending_requests`, nginx `max_conns` + queue).
+  Candidate stage 9 extra: `maxConnectionsPerBackend` with a bounded wait queue.
+- Admin API changes are not persisted to config.yaml (by design: the file is the source of truth).
+- Random sticky secret (when none configured) doesn't survive restarts or span LB instances.
