@@ -55,8 +55,16 @@ public final class PoolBackendSelector implements BackendSelector {
         }
         boolean copied = !excluded.isEmpty();
 
+        boolean firstPick = true;
         while (!candidates.isEmpty()) {
-            Optional<Backend> pick = s.select(candidates, ctx);
+            // Only the first pick goes through a stateful strategy (round robin's counter).
+            // A second call would consume the next backend's turn: found in the stage 8 load test,
+            // where traffic declined by a slow-starting b2 all went to b1 (65%) instead of
+            // being split with b3 (26%). Later picks use a weighted random choice instead.
+            Optional<Backend> pick = firstPick || !s.selectionHasSideEffects()
+                    ? s.select(candidates, ctx)
+                    : weightedRandom(candidates);
+            firstPick = false;
             if (pick.isEmpty()) {
                 return Optional.empty();
             }
@@ -75,6 +83,21 @@ public final class PoolBackendSelector implements BackendSelector {
             candidates.remove(b);
         }
         return Optional.empty();
+    }
+
+    private static Optional<Backend> weightedRandom(List<Backend> candidates) {
+        int total = 0;
+        for (Backend b : candidates) {
+            total += b.effectiveWeight();
+        }
+        int r = java.util.concurrent.ThreadLocalRandom.current().nextInt(total);
+        for (Backend b : candidates) {
+            r -= b.effectiveWeight();
+            if (r < 0) {
+                return Optional.of(b);
+            }
+        }
+        return Optional.of(candidates.get(candidates.size() - 1));
     }
 
     public LoadBalancingStrategy strategy() {

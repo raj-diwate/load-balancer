@@ -92,6 +92,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
+                <configuration>
+                    <!-- Test backends create HttpServers before the LB does; see NetworkDefaults. -->
+                    <systemPropertyVariables>
+                        <sun.net.httpserver.nodelay>true</sun.net.httpserver.nodelay>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
 
             <!-- Integration tests: *IT.java, run by `mvn verify` -->
@@ -99,6 +105,11 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
                 <version>3.5.2</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <sun.net.httpserver.nodelay>true</sun.net.httpserver.nodelay>
+                    </systemPropertyVariables>
+                </configuration>
                 <executions>
                     <execution>
                         <goals>

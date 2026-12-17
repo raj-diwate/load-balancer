@@ -38,6 +38,16 @@ public final class HttpClientTransport implements BackendTransport {
     private final StallWatchdog watchdog = new StallWatchdog();
 
     public HttpClientTransport(Duration connectTimeout) {
+        // The JDK client silently resends an IDEMPOTENT request once if its pooled connection dies
+        // before the response (and then reports a ConnectException if the resend is refused).
+        // RetryPolicy relies on non-idempotent requests never being resent behind our back: with
+        // this flag a POST cut off mid-flight could be resent by the JDK, surface as a "connect
+        // failure", and be retried by us again. Refuse to run in that configuration.
+        if (Boolean.getBoolean("jdk.httpclient.enableAllMethodRetry")) {
+            throw new IllegalStateException("-Djdk.httpclient.enableAllMethodRetry=true makes the JDK resend "
+                    + "non-idempotent requests (POST) on its own; that breaks the load balancer's retry-safety "
+                    + "rules. Remove the flag.");
+        }
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         this.client = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)          // what most backends speak; h2 later

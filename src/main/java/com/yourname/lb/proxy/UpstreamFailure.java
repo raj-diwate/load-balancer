@@ -17,7 +17,14 @@ import java.nio.channels.UnresolvedAddressException;
  */
 public enum UpstreamFailure {
 
-    /** TCP connection could not be opened (refused, unreachable, DNS, connect timeout). */
+    /**
+     * TCP connection could not be opened (refused, unreachable, DNS, connect timeout).
+     *
+     * <p>Caveat, verified in HttpClientTransportIT: for an idempotent request this can also mean
+     * "sent, the connection died, the JDK resent it on a fresh connection, and that was refused",
+     * because HttpClient retries idempotent requests once on its own. For non-idempotent requests
+     * the JDK never does that, so for a POST this really means "never sent".
+     */
     CONNECT_FAILED(502, "Bad Gateway", false),
     /** Connected, but the response did not arrive within the read timeout. */
     TIMEOUT(504, "Gateway Timeout", true),

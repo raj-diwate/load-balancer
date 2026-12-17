@@ -1,0 +1,111 @@
+{
+  "uptimeSeconds" : 60.66,
+  "strategy" : "round-robin",
+  "healthyBackends" : 3,
+  "totalBackends" : 3,
+  "requests" : {
+    "total" : 18002,
+    "inFlight" : 0,
+    "byStatusClass" : {
+      "1xx" : 0,
+      "2xx" : 18002,
+      "3xx" : 0,
+      "4xx" : 0,
+      "5xx" : 0,
+      "other" : 0
+    },
+    "retries" : 3,
+    "noBackendAvailable" : 0,
+    "clientDisconnects" : 0,
+    "abortedResponses" : 0
+  },
+  "latencyMs" : {
+    "window" : "60s",
+    "count" : 17817,
+    "avg" : 42.12,
+    "p50" : 0.78,
+    "p95" : 203.2,
+    "p99" : 203.2,
+    "max" : 347.54
+  },
+  "backends" : [ {
+    "id" : "b1",
+    "url" : "http://localhost:9001",
+    "weight" : 1,
+    "eligible" : true,
+    "healthy" : true,
+    "circuit" : "CLOSED",
+    "draining" : false,
+    "activeRequests" : 0,
+    "slowStartFactor" : 1.0,
+    "responses" : 7156,
+    "errors" : {
+      "connect_failed" : 0,
+      "timeout" : 0,
+      "io_error" : 0
+    },
+    "retriesFromHere" : 0,
+    "latencyMs" : {
+      "window" : "60s",
+      "count" : 7094,
+      "avg" : 42.06,
+      "p50" : 0.61,
+      "p95" : 203.2,
+      "p99" : 203.2,
+      "max" : 213.36
+    }
+  }, {
+    "id" : "b2",
+    "url" : "http://localhost:9002",
+    "weight" : 1,
+    "eligible" : true,
+    "healthy" : true,
+    "circuit" : "CLOSED",
+    "draining" : false,
+    "activeRequests" : 0,
+    "slowStartFactor" : 1.0,
+    "responses" : 3919,
+    "errors" : {
+      "connect_failed" : 3,
+      "timeout" : 0,
+      "io_error" : 0
+    },
+    "retriesFromHere" : 3,
+    "latencyMs" : {
+      "window" : "60s",
+      "count" : 3858,
+      "avg" : 40.91,
+      "p50" : 0.74,
+      "p95" : 203.2,
+      "p99" : 203.2,
+      "max" : 213.36
+    }
+  }, {
+    "id" : "b3",
+    "url" : "http://localhost:9003",
+    "weight" : 1,
+    "eligible" : true,
+    "healthy" : true,
+    "lastHealthError" : "connect_failed: ConnectException",
+    "circuit" : "CLOSED",
+    "draining" : false,
+    "activeRequests" : 0,
+    "slowStartFactor" : 1.0,
+    "responses" : 6927,
+    "errors" : {
+      "connect_failed" : 0,
+      "timeout" : 0,
+      "io_error" : 0
+    },
+    "retriesFromHere" : 0,
+    "latencyMs" : {
+      "window" : "60s",
+      "count" : 6865,
+      "avg" : 42.47,
+      "p50" : 0.67,
+      "p95" : 203.2,
+      "p99" : 203.2,
+      "max" : 213.36
+    }
+  } ]
+}

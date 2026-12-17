@@ -114,6 +114,24 @@ class PoolBackendSelectorTest {
         assertThat(counts(s, 1_000)).containsOnlyKeys("c");
     }
 
+    /**
+     * Found by the stage 8 load test: when slow start turned down b's pick, round robin was asked
+     * again, which consumed the next counter value; c's turn went to a, so a got ~65% and c ~26%.
+     * The traffic b declines must be split evenly between the others.
+     */
+    @Test
+    void trafficTurnedDownBySlowStartIsSplitFairly() {
+        b.markRecovered(); // b ramping up at factor 0.1
+        PoolBackendSelector s = new PoolBackendSelector(pool, new RoundRobinStrategy(),
+                new SlowStart(Duration.ofSeconds(30), clock));
+
+        Map<String, Integer> picks = counts(s, 30_000);
+
+        assertThat(picks.get("b")).isBetween(700, 1_300);                     // ~10% of its 1/3
+        double ratio = picks.get("a") / (double) picks.get("c");
+        assertThat(ratio).as("a/c ratio, a=%d c=%d", picks.get("a"), picks.get("c")).isBetween(0.95, 1.05);
+    }
+
     @Test
     void slowStartDoesNotBreakConsistentHashAffinity() {
         PoolBackendSelector s = new PoolBackendSelector(pool, new ConsistentHashStrategy(),

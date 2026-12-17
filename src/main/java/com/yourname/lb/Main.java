@@ -1,6 +1,7 @@
 package com.yourname.lb;
 
 import com.yourname.lb.config.ConfigException;
+import com.yourname.lb.util.NetworkDefaults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +42,7 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        NetworkDefaults.apply(); // before anything creates an HttpServer
         try {
             LoadBalancer lb = start(args, System.getenv());
             // Graceful shutdown on Ctrl+C / docker stop (SIGTERM): finish in-flight requests first.

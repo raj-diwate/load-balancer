@@ -35,4 +35,14 @@ public interface LoadBalancingStrategy {
     default boolean supportsSlowStart() {
         return true;
     }
+
+    /**
+     * True if calling {@link #select} changes the strategy's state (round robin's counter,
+     * weighted round robin's scores). The selector then never asks it twice for one request:
+     * a second call would use up another backend's turn and skew the distribution.
+     * Stateless strategies (least connections, P2C, hashing) can safely be asked again.
+     */
+    default boolean selectionHasSideEffects() {
+        return false;
+    }
 }

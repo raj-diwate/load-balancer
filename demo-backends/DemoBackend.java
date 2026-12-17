@@ -44,6 +44,11 @@ public class DemoBackend {
     private static long slowMs;
 
     public static void main(String[] args) throws IOException {
+        // Without this the JDK HttpServer keeps Nagle's algorithm on, and small responses wait
+        // ~40 ms for a delayed ACK. Must be set before the first HttpServer is created.
+        if (System.getProperty("sun.net.httpserver.nodelay") == null) {
+            System.setProperty("sun.net.httpserver.nodelay", "true");
+        }
         Map<String, String> opts = new HashMap<>();
         for (int i = 0; i + 1 < args.length; i += 2) {
             opts.put(args[i].replaceFirst("^--", ""), args[i + 1]);

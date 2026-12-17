@@ -257,6 +257,30 @@ class ProxyIT {
         assertThat(b.last().method()).isEqualTo("HEAD");
     }
 
+    /**
+     * Regression test for the stage 8 finding: with Nagle's algorithm on, every small response
+     * waited ~40 ms for a delayed ACK (median 44 ms instead of ~1 ms).
+     */
+    @Test
+    void sequentialRequestsAreNotDelayedByNagle() throws Exception {
+        assertThat(System.getProperty(com.yourname.lb.util.NetworkDefaults.NODELAY)).isEqualTo("true");
+        TestBackend b = backend("b1");
+        LoadBalancer lb = lb(b.uri());
+        for (int i = 0; i < 50; i++) { // warm up JIT and connections
+            client.send(HttpRequest.newBuilder(url(lb, "/w")).build(), HttpResponse.BodyHandlers.discarding());
+        }
+
+        long[] micros = new long[100];
+        for (int i = 0; i < micros.length; i++) {
+            long t = System.nanoTime();
+            client.send(HttpRequest.newBuilder(url(lb, "/n")).build(), HttpResponse.BodyHandlers.ofString());
+            micros[i] = (System.nanoTime() - t) / 1_000;
+        }
+        java.util.Arrays.sort(micros);
+
+        assertThat(micros[50]).as("median latency in µs").isLessThan(20_000); // Nagle: ~40-44 ms
+    }
+
     @Test
     void reusesPooledKeepAliveConnectionToBackend() throws Exception {
         TestBackend b = backend("b1");

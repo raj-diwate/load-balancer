@@ -1,6 +1,7 @@
 package com.yourname.lb.proxy;
 
 import com.sun.net.httpserver.HttpServer;
+import com.yourname.lb.util.NetworkDefaults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +22,10 @@ import java.util.concurrent.Executors;
 public final class ProxyServer implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(ProxyServer.class);
+
+    static {
+        NetworkDefaults.apply(); // TCP_NODELAY: see NetworkDefaults for the 44 ms -> 1.3 ms story
+    }
 
     private final HttpServer server;
     private final ExecutorService executor;

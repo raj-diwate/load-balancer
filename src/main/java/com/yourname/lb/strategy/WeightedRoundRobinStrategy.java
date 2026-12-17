@@ -82,4 +82,9 @@ public final class WeightedRoundRobinStrategy implements LoadBalancingStrategy {
     public String name() {
         return "weighted-round-robin";
     }
+
+    @Override
+    public boolean selectionHasSideEffects() {
+        return true;
+    }
 }

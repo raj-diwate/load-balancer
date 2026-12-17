@@ -1,0 +1,14 @@
+# Config for the failover demo: same structure as ../config.yaml, tuned so a 60 s run shows
+# every phase (faster health checks, shorter circuit-open time, 10 s slow start).
+server: { port: 8080, adminPort: 9090 }
+strategy: round-robin
+backends:
+  - { id: b1, url: "http://localhost:9001" }
+  - { id: b2, url: "http://localhost:9002" }
+  - { id: b3, url: "http://localhost:9003" }
+timeouts: { connectMs: 1000, readMs: 3000 }
+healthCheck: { intervalMs: 1000, timeoutMs: 500, unhealthyThreshold: 2, healthyThreshold: 2 }
+circuitBreaker: { failureThreshold: 3, openDurationMs: 5000, halfOpenMaxCalls: 2, successThreshold: 2 }
+slowStart: { durationMs: 10000 }
+retry: { maxRetries: 2 }
+drain: { timeoutMs: 10000 }

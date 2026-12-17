@@ -43,4 +43,9 @@ public final class RoundRobinStrategy implements LoadBalancingStrategy {
     public String name() {
         return "round-robin";
     }
+
+    @Override
+    public boolean selectionHasSideEffects() {
+        return true;
+    }
 }
