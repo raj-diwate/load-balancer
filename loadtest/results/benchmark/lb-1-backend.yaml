@@ -1,0 +1,2 @@
+server: { port: 8081, adminPort: 9091 }
+backends: [ { id: b1, url: "http://localhost:9001" } ]

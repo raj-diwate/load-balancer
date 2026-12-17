@@ -5,8 +5,24 @@
         </encoder>
     </appender>
 
+    <!--
+      Access log: one line per request, written ASYNCHRONOUSLY. A synchronous appender made
+      every request thread wait on stdout; measured in stage 9 at 128 concurrent users it cut
+      throughput in half (12.3k -> 6.4k req/s). The request thread now only enqueues the event.
+      neverBlock=true: if the queue is full (disk/stdout can't keep up), drop access-log lines
+      rather than slow down traffic. Errors and warnings stay synchronous and are never dropped.
+    -->
+    <appender name="ACCESS_ASYNC" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>16384</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="STDOUT"/>
+    </appender>
+
     <!-- One line per proxied request: requestId client method path -> backend status latency -->
-    <logger name="access" level="${ACCESS_LOG_LEVEL:-INFO}"/>
+    <logger name="access" level="${ACCESS_LOG_LEVEL:-INFO}" additivity="false">
+        <appender-ref ref="ACCESS_ASYNC"/>
+    </logger>
 
     <root level="${LOG_LEVEL:-INFO}">
         <appender-ref ref="STDOUT"/>

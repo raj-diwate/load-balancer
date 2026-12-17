@@ -1,0 +1,10 @@
+# Config used by docker-compose: backends are reached by their service names.
+server: { port: 8080, adminPort: 9090 }
+strategy: round-robin
+backends:
+  - { id: b1, url: "http://b1:9000" }
+  - { id: b2, url: "http://b2:9000" }
+  - { id: b3, url: "http://b3:9000" }
+healthCheck: { intervalMs: 1000, timeoutMs: 500, unhealthyThreshold: 2, healthyThreshold: 2 }
+circuitBreaker: { failureThreshold: 3, openDurationMs: 5000 }
+slowStart: { durationMs: 10000 }

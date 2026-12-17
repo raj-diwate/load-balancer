@@ -44,6 +44,17 @@ class MainIT {
     }
 
     @Test
+    void healthProbeReportsAdminHealth() throws Exception {
+        try (TestBackend b = TestBackend.start("b1")) {
+            Path file = Files.writeString(dir.resolve("probe.yaml"), TestConfig.create().backend(b).yaml());
+            try (LoadBalancer lb = LoadBalancer.fromConfigFile(file).start()) {
+                assertThat(HealthProbe.check("http://127.0.0.1:" + lb.adminPort() + "/health")).isTrue();
+            }
+            assertThat(HealthProbe.check("http://127.0.0.1:1/health")).isFalse(); // nothing listening
+        }
+    }
+
+    @Test
     void configPathPrecedence() throws Exception {
         assertThat(Main.configPath(new String[]{"--config", "/a.yaml"}, Map.of("LB_CONFIG", "/b.yaml"))).isEqualTo("/a.yaml");
         assertThat(Main.configPath(new String[0], Map.of("LB_CONFIG", "/b.yaml"))).isEqualTo("/b.yaml");

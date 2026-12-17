@@ -1,0 +1,5 @@
+server: { port: 8083, adminPort: 9093 }
+backends:
+  - { id: b1, url: "http://localhost:9001" }
+  - { id: b2, url: "http://localhost:9002" }
+  - { id: b3, url: "http://localhost:9003" }

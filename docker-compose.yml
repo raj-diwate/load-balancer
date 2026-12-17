@@ -1,0 +1,48 @@
+# Load balancer + 3 demo backends.
+#
+#   mvn -DskipTests package
+#   docker compose up --build -d
+#   curl -i localhost:8080/                 # proxied, see X-Backend
+#   curl -s localhost:9090/admin/status     # live status
+#   docker compose kill b2                  # crash a backend; traffic keeps flowing
+#   docker compose start b2                 # it comes back (health checks + slow start)
+#
+# Optional Prometheus on :9091:  docker compose --profile monitoring up -d
+x-backend: &backend
+  build: ./demo-backends
+  image: lb-demo-backend:local
+
+services:
+  lb:
+    build: .
+    image: load-balancer:local
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    volumes:
+      # Mounted directory (not just the file) so edits on the host are seen by hot reload:
+      # editors replace files by rename, which a single-file bind mount would not pick up.
+      - ./docker:/config:ro
+    environment:
+      LB_CONFIG: /config/config.yaml
+    depends_on: [b1, b2, b3]
+    stop_grace_period: 10s   # SIGTERM -> in-flight requests finish (5 s) -> exit
+
+  b1:
+    <<: *backend
+    command: ["--port", "9000", "--name", "b1"]
+  b2:
+    <<: *backend
+    command: ["--port", "9000", "--name", "b2"]
+  b3:
+    <<: *backend
+    command: ["--port", "9000", "--name", "b3"]
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:latest
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on: [lb]

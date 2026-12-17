@@ -1,0 +1,4 @@
+# Only the jar and config are needed; keep the build context small.
+*
+!target/load-balancer.jar
+!config.yaml
