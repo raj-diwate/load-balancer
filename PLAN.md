@@ -248,7 +248,7 @@ rateLimit:
 | 7 | **Full test suite** | `*IT` integration tests, JaCoCo | `mvn verify` → coverage report in `target/site/jacoco` | in-process end-to-end testing |
 | 8 | **Failure demo** | `loadtest/k6-failover.js`, script that kills a backend mid-run | k6 run with a backend killed at 15 s → **0 failed requests**, retries counter > 0 | failover, retries, passive detection |
 | 9 | **Docker, benchmarks, README, extras** | `Dockerfile` (multi-stage), `docker-compose.yml`, README with diagrams, benchmark table, rate limiter | `docker compose up --build`; `wrk -t4 -c100 -d30s`; README results | packaging, observability, token bucket |
-| 10 | **Resume kit** | `docs/INTERVIEW.md` | — | resume bullet + likely interview Q&A |
+| 10 | **Resume kit** | kept outside the repository | — | resume bullet + likely interview Q&A |
 
 ### Demo backend features (stage 1, extended later)
 Single file, JDK only, run with `java demo-backends/DemoBackend.java --port 9001 --name b1`:
