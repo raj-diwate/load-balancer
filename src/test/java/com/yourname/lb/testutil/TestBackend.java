@@ -1,0 +1,136 @@
+package com.yourname.lb.testutil;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * An in-process HTTP backend for tests. It records every request it receives (so tests can
+ * assert exactly what the proxy forwarded) and its reply can be swapped at runtime.
+ */
+public final class TestBackend implements AutoCloseable {
+
+    /** What the backend saw. Header names are as the JDK server normalised them (e.g. "X-forwarded-for"). */
+    public record Received(String method, String rawUri, Map<String, List<String>> headers, byte[] body, int remotePort) {
+        public String header(String name) {
+            return headers.entrySet().stream()
+                    .filter(e -> e.getKey().equalsIgnoreCase(name))
+                    .map(e -> e.getValue().get(0))
+                    .findFirst().orElse(null);
+        }
+
+        public boolean hasHeader(String name) {
+            return header(name) != null;
+        }
+    }
+
+    @FunctionalInterface
+    public interface Responder {
+        void respond(HttpExchange exchange, Received request) throws IOException;
+    }
+
+    private final String name;
+    private final HttpServer server;
+    private final List<Received> received = new CopyOnWriteArrayList<>();
+    private final Set<Integer> remotePorts = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger count = new AtomicInteger();
+    private volatile Responder responder;
+
+    private TestBackend(String name) throws IOException {
+        this.name = name;
+        this.responder = (ex, req) -> text(ex, 200, "hello from " + name);
+        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 128);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", this::handle);
+        server.start();
+    }
+
+    public static TestBackend start(String name) throws IOException {
+        return new TestBackend(name);
+    }
+
+    public TestBackend respondWith(Responder r) {
+        this.responder = r;
+        return this;
+    }
+
+    private void handle(HttpExchange ex) throws IOException {
+        try (ex) {
+            Received r = new Received(ex.getRequestMethod(), ex.getRequestURI().toString(),
+                    Map.copyOf(ex.getRequestHeaders()), ex.getRequestBody().readAllBytes(),
+                    ex.getRemoteAddress().getPort());
+            received.add(r);
+            remotePorts.add(r.remotePort());
+            count.incrementAndGet();
+            ex.getResponseHeaders().set("X-Backend", name);
+            responder.respond(ex, r);
+        }
+    }
+
+    public URI uri() {
+        return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public int requestCount() {
+        return count.get();
+    }
+
+    public Received last() {
+        return received.get(received.size() - 1);
+    }
+
+    /** Distinct client-side ports seen: 1 means every request reused one pooled connection. */
+    public Set<Integer> remotePorts() {
+        return remotePorts;
+    }
+
+    public void stop() {
+        server.stop(0);
+    }
+
+    @Override
+    public void close() {
+        stop();
+    }
+
+    // ---- reply helpers ----
+
+    public static void text(HttpExchange ex, int status, String body) throws IOException {
+        bytes(ex, status, "text/plain", body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static void bytes(HttpExchange ex, int status, String contentType, byte[] body) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", contentType);
+        boolean empty = body.length == 0 || "HEAD".equals(ex.getRequestMethod()) || status == 204 || status == 304;
+        ex.sendResponseHeaders(status, empty ? -1 : body.length);
+        if (!empty) {
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(body);
+            }
+        }
+    }
+
+    public static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
