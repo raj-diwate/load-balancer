@@ -3,6 +3,7 @@ package com.yourname.lb.proxy;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.yourname.lb.health.PassiveHealthTracker;
+import com.yourname.lb.sticky.StickySessions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,13 +40,15 @@ public final class ProxyHandler implements HttpHandler {
     private final ProxySettings settings;
     private final PassiveHealthTracker passive;
     private final ProxyMetrics metrics;
+    private final StickySessions sticky;
 
     public ProxyHandler(RetryExecutor executor, ProxySettings settings, PassiveHealthTracker passive,
-                        ProxyMetrics metrics) {
+                        ProxyMetrics metrics, StickySessions sticky) {
         this.executor = executor;
         this.settings = settings;
         this.passive = passive;
         this.metrics = metrics;
+        this.sticky = sticky;
     }
 
     /** Mutable per-request facts for the access log. */
@@ -151,6 +154,8 @@ public final class ProxyHandler implements HttpHandler {
         var out = exchange.getResponseHeaders();
         HeaderPolicy.forwardResponseHeaders(response.headers()).forEach(out::put);
         out.set(HeaderPolicy.X_REQUEST_ID, ctx.requestId());
+        // add, not set: the backend may have its own Set-Cookie headers
+        sticky.setCookieFor(ctx, s.backend()).ifPresent(c -> out.add("Set-Cookie", c));
 
         int status = response.status();
         // HttpServer's length argument: -1 = no body, 0 = unknown length (chunked), n = exact length.

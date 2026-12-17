@@ -39,7 +39,7 @@ public final class RetryExecutor {
     private final BackendSelector selector;
     private final BackendTransport transport;
     private final ProxySettings settings;
-    private final RetryPolicy policy;
+    private volatile RetryPolicy policy; // hot-reloadable
     private final PassiveHealthTracker passive;
     private final ProxyMetrics metrics;
 
@@ -53,7 +53,16 @@ public final class RetryExecutor {
         this.metrics = metrics;
     }
 
+    public void setPolicy(RetryPolicy policy) {
+        this.policy = policy;
+    }
+
+    public RetryPolicy policy() {
+        return policy;
+    }
+
     public ForwardResult execute(RequestContext ctx) throws InterruptedException {
+        RetryPolicy policy = this.policy; // one consistent policy for the whole request
         Set<Backend> tried = new HashSet<>();
         ForwardResult.Success heldResponse = null; // a retryable 5xx kept in case nobody else can answer
         ForwardResult.Failure lastFailure = null;

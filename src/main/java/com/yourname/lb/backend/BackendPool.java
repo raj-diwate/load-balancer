@@ -88,6 +88,37 @@ public final class BackendPool {
         }
     }
 
+    /** Removes exactly this instance (not merely a backend with the same id). */
+    public boolean removeExact(Backend backend) {
+        synchronized (writeLock) {
+            if (backends.stream().noneMatch(b -> b == backend)) {
+                return false;
+            }
+            List<Backend> copy = new ArrayList<>(backends);
+            copy.removeIf(b -> b == backend);
+            backends = List.copyOf(copy);
+            return true;
+        }
+    }
+
+    /** Swaps one backend for another in the same position, atomically for readers. */
+    public void replace(Backend old, Backend replacement) {
+        synchronized (writeLock) {
+            List<Backend> copy = new ArrayList<>(backends);
+            int i = -1;
+            for (int j = 0; j < copy.size(); j++) {
+                if (copy.get(j) == old) {
+                    i = j;
+                }
+            }
+            if (i < 0) {
+                throw new IllegalArgumentException("Not in pool: " + old);
+            }
+            copy.set(i, replacement);
+            backends = List.copyOf(copy);
+        }
+    }
+
     public int size() {
         return backends.size();
     }

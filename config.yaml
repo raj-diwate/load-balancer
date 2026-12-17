@@ -1,0 +1,55 @@
+# Load balancer configuration.
+# Every field is optional except `backends`; the values below are the defaults.
+# Changes to `backends`, `strategy`, `retry`, `sticky`, `drain` and `server.adminToken`
+# apply live when you save this file (or call POST /admin/reload).
+# Other changes are reported as "restart required" in the log.
+
+server:
+  port: 8080                  # public proxy port
+  adminPort: 9090             # /metrics and /admin/*; -1 disables it
+  adminToken: ""              # if set, mutating admin calls need "Authorization: Bearer <token>"
+  maxRequestBodyBytes: 10485760
+
+# round-robin | weighted-round-robin | least-connections | consistent-hash (alias ip-hash) | p2c
+strategy: round-robin
+
+backends:
+  - { id: b1, url: "http://localhost:9001", weight: 1 }
+  - { id: b2, url: "http://localhost:9002", weight: 1 }
+  - { id: b3, url: "http://localhost:9003", weight: 1 }
+
+timeouts:
+  connectMs: 1000             # opening a TCP connection to a backend
+  readMs: 5000                # waiting for response headers; also the idle timeout while the body streams
+
+healthCheck:                  # active checks: GET <path> on every backend
+  enabled: true
+  path: /health
+  intervalMs: 2000
+  timeoutMs: 1000             # must be less than intervalMs
+  unhealthyThreshold: 3       # consecutive failures before a backend is taken out
+  healthyThreshold: 2         # consecutive successes before it is put back
+
+circuitBreaker:               # passive checks: outcomes of real requests
+  failureThreshold: 5         # consecutive failures that open the circuit
+  openDurationMs: 10000       # how long it stays open before trial requests
+  halfOpenMaxCalls: 3         # trial requests allowed while half-open
+  successThreshold: 2         # successful trials needed to close it
+  countServerErrors: true     # count 5xx responses as failures
+
+slowStart:
+  durationMs: 30000           # recovered/new backends ramp from 10% to 100% of their share; 0 = off
+
+retry:
+  maxRetries: 2               # extra attempts, each on a different backend
+  retryNonIdempotentOnConnectFailure: true   # POST is retried only if the connection was refused
+  retryOnStatuses: [502, 503, 504]           # retried for idempotent methods only
+
+drain:
+  timeoutMs: 30000            # how long removal waits for in-flight requests
+
+sticky:
+  mode: none                  # none | cookie   (for IP-based stickiness use strategy: consistent-hash)
+  cookieName: LB_STICKY
+  secret: ""                  # HMAC key for the cookie; set the same value on every LB instance
+  maxAgeSeconds: 0            # 0 = session cookie
