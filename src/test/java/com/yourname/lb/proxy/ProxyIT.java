@@ -2,6 +2,7 @@ package com.yourname.lb.proxy;
 
 import com.yourname.lb.LoadBalancer;
 import com.yourname.lb.backend.Backend;
+import com.yourname.lb.strategy.RoundRobinStrategy;
 import com.yourname.lb.testutil.TestBackend;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class ProxyIT {
     }
 
     private LoadBalancer lb(ProxySettings settings, URI backendUri) throws Exception {
-        LoadBalancer lb = new LoadBalancer(settings, new Backend("b1", backendUri)).start();
+        LoadBalancer lb = new LoadBalancer(settings, List.of(new Backend("b1", backendUri)), new RoundRobinStrategy()).start();
         toClose.add(lb);
         return lb;
     }

@@ -2,20 +2,24 @@ package com.yourname.lb;
 
 import com.yourname.lb.backend.Backend;
 import com.yourname.lb.proxy.ProxySettings;
+import com.yourname.lb.strategy.LoadBalancingStrategy;
+import com.yourname.lb.strategy.StrategyFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Entry point.
  *
  * <pre>
- * java -jar target/load-balancer.jar --port 8080 --backend http://localhost:9001 \
- *      --connect-timeout-ms 1000 --read-timeout-ms 5000
+ * java -jar target/load-balancer.jar --port 8080 --strategy least-connections \
+ *      --backends http://localhost:9001,http://localhost:9002@3,http://localhost:9003
  * </pre>
  *
  * Stage 6 replaces these flags with config.yaml.
@@ -29,11 +33,14 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         Map<String, String> opts = parseArgs(args);
-        if (opts.containsKey("help") || !opts.containsKey("backend")) {
+        if (opts.containsKey("help") || !opts.containsKey("backends")) {
             System.out.println("""
-                    Usage: java -jar load-balancer.jar --backend <url> [options]
+                    Usage: java -jar load-balancer.jar --backends <list> [options]
                       --port <n>                listen port (default 8080)
-                      --backend <url>           backend base URL, e.g. http://localhost:9001
+                      --backends <list>         comma-separated URLs, optional @weight:
+                                                http://localhost:9001,http://localhost:9002@3
+                      --strategy <name>         round-robin (default), weighted-round-robin,
+                                                least-connections, consistent-hash, p2c
                       --connect-timeout-ms <n>  default 1000
                       --read-timeout-ms <n>     default 5000
                       --max-body-bytes <n>      default 10485760
@@ -47,13 +54,28 @@ public final class Main {
                 Duration.ofMillis(Long.parseLong(opts.getOrDefault("read-timeout-ms", "5000"))),
                 Long.parseLong(opts.getOrDefault("max-body-bytes", String.valueOf(10L * 1024 * 1024))),
                 "http");
-        Backend backend = new Backend("b1", URI.create(opts.get("backend")));
+        List<Backend> backends = parseBackends(opts.get("backends"));
+        LoadBalancingStrategy strategy = StrategyFactory.create(opts.getOrDefault("strategy", "round-robin"));
 
-        LoadBalancer lb = new LoadBalancer(settings, backend).start();
-        log.info("Forwarding to {}", backend);
+        LoadBalancer lb = new LoadBalancer(settings, backends, strategy).start();
+        log.info("Strategy {} over {}", strategy.name(), backends);
 
         // Graceful shutdown on Ctrl+C / docker stop (SIGTERM): finish in-flight requests first.
         Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().name("shutdown").unstarted(() -> lb.stop(5)));
+    }
+
+    /** "http://a:1,http://b:2@3" -> b1(weight 1), b2(weight 3). Ids are b1..bn in order. */
+    static List<Backend> parseBackends(String spec) {
+        List<Backend> out = new ArrayList<>();
+        String[] parts = spec.split(",");
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i].trim();
+            int at = part.lastIndexOf('@');
+            int weight = at > 0 ? Integer.parseInt(part.substring(at + 1)) : 1;
+            String url = at > 0 ? part.substring(0, at) : part;
+            out.add(new Backend("b" + (i + 1), URI.create(url), weight));
+        }
+        return out;
     }
 
     /** Minimal "--key value" parser; "--flag" alone maps to "true". */

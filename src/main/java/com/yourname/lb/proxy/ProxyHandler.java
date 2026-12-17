@@ -88,26 +88,34 @@ public final class ProxyHandler implements HttpHandler {
                 ctx.body(),
                 settings.readTimeout());
 
-        ForwardResponse response;
+        // Count this request as in flight until the last body byte is written, not just until
+        // headers arrive: a slow download still occupies the backend. Released in finally, so
+        // an exception can never leak a count and make the backend look busy forever.
+        backend.acquire();
         try {
-            response = transport.send(request);
-        } catch (IOException e) {
-            UpstreamFailure failure = UpstreamFailure.classify(e);
-            log.warn("[{}] {} failed on {}: {} ({})", ctx.requestId(), ctx.method(), backend,
-                    failure, e.toString());
-            return sendError(exchange, ctx.requestId(), failure.status(), failure.reason(),
-                    "Backend " + backend.id() + " " + describe(failure));
-        }
+            ForwardResponse response;
+            try {
+                response = transport.send(request);
+            } catch (IOException e) {
+                UpstreamFailure failure = UpstreamFailure.classify(e);
+                log.warn("[{}] {} failed on {}: {} ({})", ctx.requestId(), ctx.method(), backend,
+                        failure, e.toString());
+                return sendError(exchange, ctx.requestId(), failure.status(), failure.reason(),
+                        "Backend " + backend.id() + " " + describe(failure));
+            }
 
-        try (response) {
-            writeResponse(exchange, ctx, response);
-        } catch (IOException e) {
-            // Headers are already sent, so we can't change the status any more. The only honest
-            // signal left is to cut the connection; the client sees a truncated response.
-            log.warn("[{}] Response from {} broke mid-body: {}", ctx.requestId(), backend, e.toString());
-            throw e;
+            try (response) {
+                writeResponse(exchange, ctx, response);
+            } catch (IOException e) {
+                // Headers are already sent, so we can't change the status any more. The only honest
+                // signal left is to cut the connection; the client sees a truncated response.
+                log.warn("[{}] Response from {} broke mid-body: {}", ctx.requestId(), backend, e.toString());
+                throw e;
+            }
+            return response.status();
+        } finally {
+            backend.release();
         }
-        return response.status();
     }
 
     private void writeResponse(HttpExchange exchange, RequestContext ctx, ForwardResponse response)
