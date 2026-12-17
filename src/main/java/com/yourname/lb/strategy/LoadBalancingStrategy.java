@@ -26,4 +26,13 @@ public interface LoadBalancingStrategy {
 
     /** Name used in config and metrics, e.g. "round-robin". */
     String name();
+
+    /**
+     * Whether the selector may turn down this strategy's pick to ramp up a recovering backend.
+     * True for load-spreading strategies; false for hash-based ones, where the whole point is
+     * that a key always lands on the same backend.
+     */
+    default boolean supportsSlowStart() {
+        return true;
+    }
 }

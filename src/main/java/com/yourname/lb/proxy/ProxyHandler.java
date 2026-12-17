@@ -3,6 +3,7 @@ package com.yourname.lb.proxy;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.yourname.lb.backend.Backend;
+import com.yourname.lb.health.PassiveHealthTracker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,11 +31,14 @@ public final class ProxyHandler implements HttpHandler {
     private final BackendSelector selector;
     private final BackendTransport transport;
     private final ProxySettings settings;
+    private final PassiveHealthTracker passive;
 
-    public ProxyHandler(BackendSelector selector, BackendTransport transport, ProxySettings settings) {
+    public ProxyHandler(BackendSelector selector, BackendTransport transport, ProxySettings settings,
+                        PassiveHealthTracker passive) {
         this.selector = selector;
         this.transport = transport;
         this.settings = settings;
+        this.passive = passive;
     }
 
     @Override
@@ -98,12 +102,14 @@ public final class ProxyHandler implements HttpHandler {
                 response = transport.send(request);
             } catch (IOException e) {
                 UpstreamFailure failure = UpstreamFailure.classify(e);
+                passive.onError(backend, failure);
                 log.warn("[{}] {} failed on {}: {} ({})", ctx.requestId(), ctx.method(), backend,
                         failure, e.toString());
                 return sendError(exchange, ctx.requestId(), failure.status(), failure.reason(),
                         "Backend " + backend.id() + " " + describe(failure));
             }
 
+            passive.onResponse(backend, response.status());
             try (response) {
                 writeResponse(exchange, ctx, response);
             } catch (IOException e) {

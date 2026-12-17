@@ -1,8 +1,9 @@
 package com.yourname.lb.strategy;
 
 import com.yourname.lb.LoadBalancer;
-import com.yourname.lb.backend.Backend;
-import com.yourname.lb.proxy.ProxySettings;
+import com.yourname.lb.LbOptions;
+import com.yourname.lb.backend.BackendSpec;
+import com.yourname.lb.health.HealthCheckSettings;
 import com.yourname.lb.testutil.TestBackend;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -44,11 +45,12 @@ class LoadBalancingIT {
     }
 
     private LoadBalancer lb(List<TestBackend> tbs, int[] weights, LoadBalancingStrategy strategy) throws Exception {
-        List<Backend> backends = new ArrayList<>();
+        List<BackendSpec> backends = new ArrayList<>();
         for (int i = 0; i < tbs.size(); i++) {
-            backends.add(new Backend(tbs.get(i).name(), tbs.get(i).uri(), weights == null ? 1 : weights[i]));
+            backends.add(new BackendSpec(tbs.get(i).name(), tbs.get(i).uri(), weights == null ? 1 : weights[i]));
         }
-        LoadBalancer lb = new LoadBalancer(ProxySettings.defaults(0), backends, strategy).start();
+        LbOptions options = LbOptions.defaults(0).withHealthCheck(HealthCheckSettings.disabled());
+        LoadBalancer lb = new LoadBalancer(options, backends, strategy).start();
         toClose.add(lb);
         return lb;
     }

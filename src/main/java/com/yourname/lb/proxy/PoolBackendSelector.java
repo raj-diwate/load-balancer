@@ -2,31 +2,74 @@ package com.yourname.lb.proxy;
 
 import com.yourname.lb.backend.Backend;
 import com.yourname.lb.backend.BackendPool;
+import com.yourname.lb.backend.SlowStart;
 import com.yourname.lb.strategy.LoadBalancingStrategy;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * The real selector: "eligible backends from the pool" + "the configured strategy".
+ * The real selector: eligible backends from the pool → strategy → slow start → circuit breaker.
  *
- * <p>The strategy sits in a {@code volatile} field so it can be swapped at runtime (hot reload
- * in stage 6) without locks: each request reads the field once and uses whatever strategy was
- * current at that moment. A request never sees half of one strategy and half of another.
+ * <ol>
+ *   <li>Take the eligible backends (healthy, circuit not blocking) minus the excluded ones.</li>
+ *   <li>Ask the strategy to pick one.</li>
+ *   <li>If the pick is ramping up after recovery, keep it only with probability = ramp factor;
+ *       otherwise drop it from the candidates and ask again.</li>
+ *   <li>Claim circuit-breaker permission. A half-open backend may have run out of trial slots
+ *       since step 1 (another thread took the last one); then drop it and ask again.</li>
+ * </ol>
+ * Each loop removes one candidate, so it ends after at most n rounds.
+ *
+ * <p>The strategy sits in a {@code volatile} field so it can be swapped at runtime (hot reload)
+ * without locks: each request reads it once.
  */
 public final class PoolBackendSelector implements BackendSelector {
 
     private final BackendPool pool;
+    private final SlowStart slowStart;
     private volatile LoadBalancingStrategy strategy;
 
-    public PoolBackendSelector(BackendPool pool, LoadBalancingStrategy strategy) {
+    public PoolBackendSelector(BackendPool pool, LoadBalancingStrategy strategy, SlowStart slowStart) {
         this.pool = Objects.requireNonNull(pool);
         this.strategy = Objects.requireNonNull(strategy);
+        this.slowStart = Objects.requireNonNull(slowStart);
+    }
+
+    public PoolBackendSelector(BackendPool pool, LoadBalancingStrategy strategy) {
+        this(pool, strategy, SlowStart.disabled());
     }
 
     @Override
-    public Optional<Backend> select(RequestContext ctx) {
-        return strategy.select(pool.eligible(), ctx);
+    public Optional<Backend> select(RequestContext ctx, Set<Backend> excluded) {
+        LoadBalancingStrategy s = strategy;
+        List<Backend> candidates = pool.eligible();
+        if (!excluded.isEmpty()) {
+            candidates = new ArrayList<>(candidates);
+            candidates.removeAll(excluded);
+        }
+        boolean copied = !excluded.isEmpty();
+
+        while (!candidates.isEmpty()) {
+            Optional<Backend> pick = s.select(candidates, ctx);
+            if (pick.isEmpty()) {
+                return Optional.empty();
+            }
+            Backend b = pick.get();
+            boolean skipForSlowStart = candidates.size() > 1 && s.supportsSlowStart() && slowStart.shouldSkip(b);
+            if (!skipForSlowStart && b.breaker().tryAcquirePermission()) {
+                return pick;
+            }
+            if (!copied) {
+                candidates = new ArrayList<>(candidates); // pool snapshots are immutable
+                copied = true;
+            }
+            candidates.remove(b);
+        }
+        return Optional.empty();
     }
 
     public LoadBalancingStrategy strategy() {

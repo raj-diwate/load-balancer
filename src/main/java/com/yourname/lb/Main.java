@@ -1,6 +1,7 @@
 package com.yourname.lb;
 
-import com.yourname.lb.backend.Backend;
+import com.yourname.lb.backend.BackendSpec;
+import com.yourname.lb.health.HealthCheckSettings;
 import com.yourname.lb.proxy.ProxySettings;
 import com.yourname.lb.strategy.LoadBalancingStrategy;
 import com.yourname.lb.strategy.StrategyFactory;
@@ -41,6 +42,8 @@ public final class Main {
                                                 http://localhost:9001,http://localhost:9002@3
                       --strategy <name>         round-robin (default), weighted-round-robin,
                                                 least-connections, consistent-hash, p2c
+                      --health-interval-ms <n>  active check interval, default 2000 (0 = off)
+                      --slow-start-ms <n>       ramp-up after recovery, default 30000
                       --connect-timeout-ms <n>  default 1000
                       --read-timeout-ms <n>     default 5000
                       --max-body-bytes <n>      default 10485760
@@ -48,32 +51,43 @@ public final class Main {
             System.exit(opts.containsKey("help") ? 0 : 2);
         }
 
-        ProxySettings settings = new ProxySettings(
+        ProxySettings proxy = new ProxySettings(
                 Integer.parseInt(opts.getOrDefault("port", "8080")),
                 Duration.ofMillis(Long.parseLong(opts.getOrDefault("connect-timeout-ms", "1000"))),
                 Duration.ofMillis(Long.parseLong(opts.getOrDefault("read-timeout-ms", "5000"))),
                 Long.parseLong(opts.getOrDefault("max-body-bytes", String.valueOf(10L * 1024 * 1024))),
                 "http");
-        List<Backend> backends = parseBackends(opts.get("backends"));
+        long healthMs = Long.parseLong(opts.getOrDefault("health-interval-ms", "2000"));
+        HealthCheckSettings health = healthMs == 0
+                ? HealthCheckSettings.disabled()
+                : new HealthCheckSettings(true, "/health", Duration.ofMillis(healthMs),
+                        Duration.ofMillis(Math.max(1, healthMs / 2)), 3, 2);
+        LbOptions options = LbOptions.defaults(proxy.port())
+                .withProxy(proxy)
+                .withHealthCheck(health)
+                .withSlowStart(Duration.ofMillis(Long.parseLong(opts.getOrDefault("slow-start-ms", "30000"))));
+
+        List<BackendSpec> backends = parseBackends(opts.get("backends"));
         LoadBalancingStrategy strategy = StrategyFactory.create(opts.getOrDefault("strategy", "round-robin"));
 
-        LoadBalancer lb = new LoadBalancer(settings, backends, strategy).start();
-        log.info("Strategy {} over {}", strategy.name(), backends);
+        LoadBalancer lb = new LoadBalancer(options, backends, strategy).start();
+        log.info("Strategy {} over {}", strategy.name(),
+                backends.stream().map(b -> b.id() + "=" + b.url() + "@" + b.weight()).toList());
 
         // Graceful shutdown on Ctrl+C / docker stop (SIGTERM): finish in-flight requests first.
         Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().name("shutdown").unstarted(() -> lb.stop(5)));
     }
 
     /** "http://a:1,http://b:2@3" -> b1(weight 1), b2(weight 3). Ids are b1..bn in order. */
-    static List<Backend> parseBackends(String spec) {
-        List<Backend> out = new ArrayList<>();
+    static List<BackendSpec> parseBackends(String spec) {
+        List<BackendSpec> out = new ArrayList<>();
         String[] parts = spec.split(",");
         for (int i = 0; i < parts.length; i++) {
             String part = parts[i].trim();
             int at = part.lastIndexOf('@');
             int weight = at > 0 ? Integer.parseInt(part.substring(at + 1)) : 1;
             String url = at > 0 ? part.substring(0, at) : part;
-            out.add(new Backend("b" + (i + 1), URI.create(url), weight));
+            out.add(new BackendSpec("b" + (i + 1), URI.create(url), weight));
         }
         return out;
     }

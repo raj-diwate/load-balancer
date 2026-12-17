@@ -82,6 +82,12 @@ public final class ConsistentHashStrategy implements LoadBalancingStrategy {
         return "consistent-hash";
     }
 
+    /** Affinity beats ramp-up: randomly sending a client elsewhere would break stickiness. */
+    @Override
+    public boolean supportsSlowStart() {
+        return false;
+    }
+
     /**
      * 64-bit hash: FNV-1a over the UTF-8 bytes, then MurmurHash3's finalizer to mix the bits.
      * FNV alone clusters similar strings ("10.0.0.1", "10.0.0.2"); the finalizer spreads them

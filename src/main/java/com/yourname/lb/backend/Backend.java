@@ -1,5 +1,12 @@
 package com.yourname.lb.backend;
 
+import com.yourname.lb.health.CircuitBreaker;
+import com.yourname.lb.health.CircuitBreakerSettings;
+import com.yourname.lb.health.HealthStatus;
+import com.yourname.lb.util.Ticker;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.net.URI;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -12,9 +19,19 @@ import java.util.concurrent.atomic.AtomicInteger;
  * readers) or atomic (read-modify-write from many threads). Identity ({@code id}, {@code baseUri})
  * is final.
  *
- * <p>Later stages add health state, the circuit breaker, slow start and the draining flag here.
+ * <p>Whether a backend may take new requests combines two independent signals:
+ * <ul>
+ *   <li>{@link #health()}: active probes, "is the server up?"</li>
+ *   <li>{@link #breaker()}: passive, real-traffic outcomes, "is it actually serving requests well?"</li>
+ * </ul>
+ * Stage 4 adds the draining flag.
  */
 public final class Backend {
+
+    private static final Logger log = LoggerFactory.getLogger(Backend.class);
+
+    /** Sentinel for "never recovered": no slow start in effect. */
+    public static final long NEVER = Long.MIN_VALUE;
 
     private final String id;
     private final URI baseUri;
@@ -25,14 +42,63 @@ public final class Backend {
     /** Requests currently being proxied to this backend: the signal for least-connections. */
     private final AtomicInteger activeRequests = new AtomicInteger();
 
+    private final HealthStatus health = new HealthStatus();
+    private final CircuitBreaker breaker;
+    private final Ticker ticker;
+
+    /** When the backend last came back (health check recovery or circuit closed), for slow start. */
+    private volatile long recoveredAtNanos = NEVER;
+
     public Backend(String id, URI baseUri) {
         this(id, baseUri, 1);
     }
 
     public Backend(String id, URI baseUri, int weight) {
+        this(id, baseUri, weight, CircuitBreakerSettings.defaults(), Ticker.SYSTEM);
+    }
+
+    public Backend(String id, URI baseUri, int weight, CircuitBreakerSettings breakerSettings, Ticker ticker) {
         this.id = Objects.requireNonNull(id, "id");
         this.baseUri = normalize(Objects.requireNonNull(baseUri, "baseUri"));
+        this.ticker = Objects.requireNonNull(ticker, "ticker");
         setWeight(weight);
+        this.breaker = new CircuitBreaker(breakerSettings, ticker, this::onBreakerChange);
+    }
+
+    private void onBreakerChange(CircuitBreaker.State from, CircuitBreaker.State to) {
+        if (to == CircuitBreaker.State.OPEN) {
+            log.warn("Circuit OPEN for {} ({} -> OPEN): stopping traffic", this, from);
+        } else {
+            log.info("Circuit {} for {} ({} -> {})", to, this, from, to);
+        }
+        if (from == CircuitBreaker.State.HALF_OPEN && to == CircuitBreaker.State.CLOSED) {
+            markRecovered();
+        }
+    }
+
+    public HealthStatus health() {
+        return health;
+    }
+
+    public CircuitBreaker breaker() {
+        return breaker;
+    }
+
+    /**
+     * May this backend be offered to the strategy for a new request? Healthy by probes and the
+     * circuit is not blocking.
+     */
+    public boolean isEligible() {
+        return health.isHealthy() && breaker.isAvailable();
+    }
+
+    /** Start the slow-start ramp from now. */
+    public void markRecovered() {
+        recoveredAtNanos = ticker.nanos();
+    }
+
+    public long recoveredAtNanos() {
+        return recoveredAtNanos;
     }
 
     public String id() {

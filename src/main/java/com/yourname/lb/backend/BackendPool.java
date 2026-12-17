@@ -30,11 +30,29 @@ public final class BackendPool {
     }
 
     /**
-     * Backends that may receive new requests. Stage 2: all of them. Stage 3 filters out
-     * unhealthy, draining and circuit-open backends here, so strategies never need to know.
+     * Backends that may receive new requests: healthy and circuit not blocking. Strategies only
+     * ever see this list, so they never need to know about health.
+     *
+     * <p>Hot path (every request): when everything is eligible, the shared immutable snapshot is
+     * returned as is, with no allocation.
      */
     public List<Backend> eligible() {
-        return backends;
+        List<Backend> snapshot = backends;
+        int i = 0;
+        while (i < snapshot.size() && snapshot.get(i).isEligible()) {
+            i++;
+        }
+        if (i == snapshot.size()) {
+            return snapshot;
+        }
+        List<Backend> out = new ArrayList<>(snapshot.size());
+        out.addAll(snapshot.subList(0, i));
+        for (int j = i + 1; j < snapshot.size(); j++) {
+            if (snapshot.get(j).isEligible()) {
+                out.add(snapshot.get(j));
+            }
+        }
+        return out;
     }
 
     public Optional<Backend> find(String id) {

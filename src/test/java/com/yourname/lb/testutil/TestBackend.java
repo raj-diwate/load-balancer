@@ -47,6 +47,10 @@ public final class TestBackend implements AutoCloseable {
     private final Set<Integer> remotePorts = ConcurrentHashMap.newKeySet();
     private final AtomicInteger count = new AtomicInteger();
     private volatile Responder responder;
+    /** Status answered on /health. Health probes are not recorded as traffic. */
+    private volatile int healthStatus = 200;
+    private volatile long healthDelayMs = 0;
+    private final AtomicInteger healthChecks = new AtomicInteger();
 
     private TestBackend(String name) throws IOException {
         this.name = name;
@@ -67,6 +71,17 @@ public final class TestBackend implements AutoCloseable {
     }
 
     private void handle(HttpExchange ex) throws IOException {
+        if ("/health".equals(ex.getRequestURI().getPath())) {
+            try (ex) {
+                healthChecks.incrementAndGet();
+                ex.getRequestBody().readAllBytes();
+                if (healthDelayMs > 0) {
+                    sleep(healthDelayMs);
+                }
+                text(ex, healthStatus, healthStatus == 200 ? "UP" : "DOWN");
+            }
+            return;
+        }
         try (ex) {
             Received r = new Received(ex.getRequestMethod(), ex.getRequestURI().toString(),
                     Map.copyOf(ex.getRequestHeaders()), ex.getRequestBody().readAllBytes(),
@@ -77,6 +92,20 @@ public final class TestBackend implements AutoCloseable {
             ex.getResponseHeaders().set("X-Backend", name);
             responder.respond(ex, r);
         }
+    }
+
+    public TestBackend healthStatus(int status) {
+        this.healthStatus = status;
+        return this;
+    }
+
+    public TestBackend healthDelayMs(long ms) {
+        this.healthDelayMs = ms;
+        return this;
+    }
+
+    public int healthCheckCount() {
+        return healthChecks.get();
     }
 
     public URI uri() {
