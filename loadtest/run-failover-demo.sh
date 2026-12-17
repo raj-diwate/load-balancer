@@ -24,6 +24,7 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 [ -f target/load-balancer.jar ] || mvn -q -B -DskipTests package
 
 PIDFILE=$(mktemp)
+# shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() {
   while read -r p; do kill "$p" 2>/dev/null || true; done < "$PIDFILE"
   rm -f "$PIDFILE"
@@ -53,7 +54,8 @@ in_flight() { # backend id -> active requests per the admin API
 }
 
 echo "== starting 3 demo backends and the load balancer"
-B1=$(start_backend 9001 b1); B2=$(start_backend 9002 b2); B3=$(start_backend 9003 b3)
+start_backend 9001 b1 > /dev/null   # b1 is never touched again; the PID file still stops it
+B2=$(start_backend 9002 b2); B3=$(start_backend 9003 b3)
 for p in 9001 9002 9003; do wait_ok "http://localhost:$p/health"; done
 java -jar target/load-balancer.jar --config loadtest/demo-config.yaml > "$OUT/lb.log" 2>&1 &
 echo $! >> "$PIDFILE"

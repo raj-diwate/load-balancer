@@ -310,7 +310,7 @@ and runs as non-root.
 | Unit tests | 139: strategies (exact fairness under 64 threads, consistent-hash key movement), circuit breaker (every transition, contention), retry rules with a mocked transport, config validation, metrics format |
 | Integration tests | 85: real backends and the real proxy over loopback: failover, draining, hot reload through file renames, admin API, sticky cookies, JDK behaviour the retry rules depend on |
 | End-to-end scenario | `IncidentScenarioIT`: one continuous run under load through a crash, recovery with slow start, and removal by editing config.yaml: **15,000–20,000 requests per run, 0 failed** |
-| Coverage | 95.2% lines, 84.3% branches; build fails below 90% / 80% |
+| Coverage | ~95% lines, ~84% branches (varies by a few tenths between runs: some retry and timing paths are timing-dependent); build fails below 90% / 80% |
 | Failover load test | k6 at 300 req/s, `kill -9` a backend, restart it, rolling-deploy another: **18,001 requests, 0 failed**, fast-path p99 5.9 ms. [Report with per-second timeline](loadtest/results/failover/REPORT.md) |
 
 ### Benchmark
