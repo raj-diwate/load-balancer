@@ -43,7 +43,10 @@ class PoolBackendSelectorTest {
     private Map<String, Integer> counts(PoolBackendSelector s, int n) {
         Map<String, Integer> out = new HashMap<>();
         for (int i = 0; i < n; i++) {
-            s.select(ctx).ifPresent(x -> out.merge(x.id(), 1, Integer::sum));
+            s.select(ctx).ifPresent(x -> {
+                out.merge(x.id(), 1, Integer::sum);
+                x.release(); // selection reserved an in-flight slot; the request "finished"
+            });
         }
         return out;
     }

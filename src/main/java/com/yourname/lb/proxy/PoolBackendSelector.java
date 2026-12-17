@@ -19,6 +19,8 @@ import java.util.Set;
  *   <li>Ask the strategy to pick one.</li>
  *   <li>If the pick is ramping up after recovery, keep it only with probability = ramp factor;
  *       otherwise drop it from the candidates and ask again.</li>
+ *   <li>Reserve an in-flight slot ({@link Backend#tryAcquire()}); fails if the backend started
+ *       draining since step 1.</li>
  *   <li>Claim circuit-breaker permission. A half-open backend may have run out of trial slots
  *       since step 1 (another thread took the last one); then drop it and ask again.</li>
  * </ol>
@@ -60,8 +62,11 @@ public final class PoolBackendSelector implements BackendSelector {
             }
             Backend b = pick.get();
             boolean skipForSlowStart = candidates.size() > 1 && s.supportsSlowStart() && slowStart.shouldSkip(b);
-            if (!skipForSlowStart && b.breaker().tryAcquirePermission()) {
-                return pick;
+            if (!skipForSlowStart && b.tryAcquire()) {
+                if (b.breaker().tryAcquirePermission()) {
+                    return pick; // caller now owns one in-flight slot and must release it
+                }
+                b.release();
             }
             if (!copied) {
                 candidates = new ArrayList<>(candidates); // pool snapshots are immutable

@@ -9,8 +9,9 @@ import java.util.Set;
  * Picks the backend for a request. The proxy only sees this interface, so it never changes when
  * selection logic does.
  *
- * <p>A successful selection has already claimed circuit-breaker permission on the returned
- * backend; the caller must report the outcome to it (via {@code PassiveHealthTracker}).
+ * <p>A successful selection has already reserved an in-flight slot ({@code Backend.tryAcquire})
+ * and claimed circuit-breaker permission on the returned backend. The caller must release the
+ * slot exactly once and report the outcome (via {@code PassiveHealthTracker}).
  */
 @FunctionalInterface
 public interface BackendSelector {
@@ -23,10 +24,5 @@ public interface BackendSelector {
 
     default Optional<Backend> select(RequestContext ctx) {
         return select(ctx, Set.of());
-    }
-
-    static BackendSelector fixed(Backend backend) {
-        Optional<Backend> only = Optional.of(backend);
-        return (ctx, excluded) -> excluded.contains(backend) ? Optional.empty() : only;
     }
 }

@@ -3,40 +3,53 @@ package com.yourname.lb;
 import com.yourname.lb.health.CircuitBreakerSettings;
 import com.yourname.lb.health.HealthCheckSettings;
 import com.yourname.lb.proxy.ProxySettings;
+import com.yourname.lb.proxy.RetryPolicy;
 
 import java.time.Duration;
 
 /**
  * All tunables in one immutable bundle. Stage 6 builds this from config.yaml.
  *
- * @param slowStart             ramp-up time for recovered backends (0 = off)
+ * @param slowStart               ramp-up time for recovered backends (0 = off)
  * @param serverErrorsAreFailures whether 5xx responses count as passive failures
+ * @param drainTimeout            how long drain-and-remove waits for in-flight requests
  */
 public record LbOptions(
         ProxySettings proxy,
         HealthCheckSettings healthCheck,
         CircuitBreakerSettings circuitBreaker,
+        RetryPolicy retry,
         Duration slowStart,
-        boolean serverErrorsAreFailures) {
+        boolean serverErrorsAreFailures,
+        Duration drainTimeout) {
 
     public static LbOptions defaults(int port) {
         return new LbOptions(ProxySettings.defaults(port), HealthCheckSettings.defaults(),
-                CircuitBreakerSettings.defaults(), Duration.ofSeconds(30), true);
+                CircuitBreakerSettings.defaults(), RetryPolicy.defaults(), Duration.ofSeconds(30), true,
+                Duration.ofSeconds(30));
     }
 
     public LbOptions withProxy(ProxySettings p) {
-        return new LbOptions(p, healthCheck, circuitBreaker, slowStart, serverErrorsAreFailures);
+        return new LbOptions(p, healthCheck, circuitBreaker, retry, slowStart, serverErrorsAreFailures, drainTimeout);
     }
 
     public LbOptions withHealthCheck(HealthCheckSettings h) {
-        return new LbOptions(proxy, h, circuitBreaker, slowStart, serverErrorsAreFailures);
+        return new LbOptions(proxy, h, circuitBreaker, retry, slowStart, serverErrorsAreFailures, drainTimeout);
     }
 
     public LbOptions withCircuitBreaker(CircuitBreakerSettings c) {
-        return new LbOptions(proxy, healthCheck, c, slowStart, serverErrorsAreFailures);
+        return new LbOptions(proxy, healthCheck, c, retry, slowStart, serverErrorsAreFailures, drainTimeout);
+    }
+
+    public LbOptions withRetry(RetryPolicy r) {
+        return new LbOptions(proxy, healthCheck, circuitBreaker, r, slowStart, serverErrorsAreFailures, drainTimeout);
     }
 
     public LbOptions withSlowStart(Duration d) {
-        return new LbOptions(proxy, healthCheck, circuitBreaker, d, serverErrorsAreFailures);
+        return new LbOptions(proxy, healthCheck, circuitBreaker, retry, d, serverErrorsAreFailures, drainTimeout);
+    }
+
+    public LbOptions withDrainTimeout(Duration d) {
+        return new LbOptions(proxy, healthCheck, circuitBreaker, retry, slowStart, serverErrorsAreFailures, d);
     }
 }

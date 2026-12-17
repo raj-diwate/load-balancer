@@ -3,6 +3,7 @@ package com.yourname.lb;
 import com.yourname.lb.backend.BackendSpec;
 import com.yourname.lb.health.HealthCheckSettings;
 import com.yourname.lb.proxy.ProxySettings;
+import com.yourname.lb.proxy.RetryPolicy;
 import com.yourname.lb.strategy.LoadBalancingStrategy;
 import com.yourname.lb.strategy.StrategyFactory;
 import org.slf4j.Logger;
@@ -44,6 +45,7 @@ public final class Main {
                                                 least-connections, consistent-hash, p2c
                       --health-interval-ms <n>  active check interval, default 2000 (0 = off)
                       --slow-start-ms <n>       ramp-up after recovery, default 30000
+                      --max-retries <n>         retries on other backends, default 2
                       --connect-timeout-ms <n>  default 1000
                       --read-timeout-ms <n>     default 5000
                       --max-body-bytes <n>      default 10485760
@@ -65,7 +67,9 @@ public final class Main {
         LbOptions options = LbOptions.defaults(proxy.port())
                 .withProxy(proxy)
                 .withHealthCheck(health)
-                .withSlowStart(Duration.ofMillis(Long.parseLong(opts.getOrDefault("slow-start-ms", "30000"))));
+                .withSlowStart(Duration.ofMillis(Long.parseLong(opts.getOrDefault("slow-start-ms", "30000"))))
+                .withRetry(new RetryPolicy(Integer.parseInt(opts.getOrDefault("max-retries", "2")), true,
+                        RetryPolicy.defaults().retryOnStatuses()));
 
         List<BackendSpec> backends = parseBackends(opts.get("backends"));
         LoadBalancingStrategy strategy = StrategyFactory.create(opts.getOrDefault("strategy", "round-robin"));

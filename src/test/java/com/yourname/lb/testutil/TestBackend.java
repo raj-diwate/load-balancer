@@ -82,7 +82,10 @@ public final class TestBackend implements AutoCloseable {
             }
             return;
         }
-        try (ex) {
+        // Not try-with-resources: if the responder throws, the exchange must stay unclosed so
+        // the JDK server drops the TCP connection, like a backend process crashing mid-request.
+        boolean ok = false;
+        try {
             Received r = new Received(ex.getRequestMethod(), ex.getRequestURI().toString(),
                     Map.copyOf(ex.getRequestHeaders()), ex.getRequestBody().readAllBytes(),
                     ex.getRemoteAddress().getPort());
@@ -91,7 +94,25 @@ public final class TestBackend implements AutoCloseable {
             count.incrementAndGet();
             ex.getResponseHeaders().set("X-Backend", name);
             responder.respond(ex, r);
+            ok = true;
+        } finally {
+            if (ok) {
+                ex.close();
+            }
         }
+    }
+
+    /** Responder that kills the connection without answering (backend crash mid-request). */
+    public static void crash(HttpExchange ex, Received req) throws IOException {
+        throw new IOException("simulated crash");
+    }
+
+    /** Sends headers and part of a chunked body, then crashes. */
+    public static void crashMidBody(HttpExchange ex, Received req) throws IOException {
+        ex.sendResponseHeaders(200, 0);
+        ex.getResponseBody().write("partial-".repeat(100).getBytes(StandardCharsets.UTF_8));
+        ex.getResponseBody().flush();
+        throw new IOException("simulated crash mid-body");
     }
 
     public TestBackend healthStatus(int status) {

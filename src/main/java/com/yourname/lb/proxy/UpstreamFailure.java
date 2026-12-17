@@ -57,7 +57,7 @@ public enum UpstreamFailure {
                     || c instanceof UnresolvedAddressException) {
                 return CONNECT_FAILED;
             }
-            if (c instanceof HttpTimeoutException) {
+            if (c instanceof HttpTimeoutException || c instanceof StallWatchdog.StallTimeoutException) {
                 return TIMEOUT;
             }
         }

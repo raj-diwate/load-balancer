@@ -23,7 +23,8 @@ import java.util.concurrent.Executors;
  * the TCP (and TLS) handshake. Creating a client per request would throw this away.
  *
  * <p><b>Timeouts:</b> the connect timeout is set on the client; the read timeout is set per
- * request with {@link HttpRequest.Builder#timeout}, which bounds the wait for response headers.
+ * request with {@link HttpRequest.Builder#timeout}, which bounds the wait for response headers;
+ * the {@link StallWatchdog} then applies the same value as an idle timeout while the body streams.
  */
 public final class HttpClientTransport implements BackendTransport {
 
@@ -34,6 +35,7 @@ public final class HttpClientTransport implements BackendTransport {
 
     private final ExecutorService executor;
     private final HttpClient client;
+    private final StallWatchdog watchdog = new StallWatchdog();
 
     public HttpClientTransport(Duration connectTimeout) {
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -67,7 +69,8 @@ public final class HttpClientTransport implements BackendTransport {
         return new ForwardResponse(
                 response.statusCode(),
                 response.headers().map(),
-                response.body(),
+                // Idle timeout on the body: headers arrived in time, now each chunk must too.
+                watchdog.watch(response.body(), request.readTimeout()),
                 response.headers().firstValueAsLong("content-length"));
     }
 
@@ -92,6 +95,7 @@ public final class HttpClientTransport implements BackendTransport {
 
     @Override
     public void close() {
+        watchdog.close();
         client.close();     // Java 21: HttpClient is AutoCloseable
         executor.close();
     }

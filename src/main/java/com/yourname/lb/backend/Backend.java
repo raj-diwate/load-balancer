@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -24,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>{@link #health()}: active probes, "is the server up?"</li>
  *   <li>{@link #breaker()}: passive, real-traffic outcomes, "is it actually serving requests well?"</li>
  * </ul>
- * Stage 4 adds the draining flag.
+ * plus the admin-controlled {@link #isDraining() draining} flag.
  */
 public final class Backend {
 
@@ -48,6 +49,11 @@ public final class Backend {
 
     /** When the backend last came back (health check recovery or circuit closed), for slow start. */
     private volatile long recoveredAtNanos = NEVER;
+
+    /** Draining: no new requests, in-flight ones finish. */
+    private volatile boolean draining;
+    /** Completes when draining and the in-flight count reaches zero. Replaced on each new drain. */
+    private volatile CompletableFuture<Void> drained = new CompletableFuture<>();
 
     public Backend(String id, URI baseUri) {
         this(id, baseUri, 1);
@@ -89,7 +95,33 @@ public final class Backend {
      * circuit is not blocking.
      */
     public boolean isEligible() {
-        return health.isHealthy() && breaker.isAvailable();
+        return !draining && health.isHealthy() && breaker.isAvailable();
+    }
+
+    public boolean isDraining() {
+        return draining;
+    }
+
+    /**
+     * Stop giving this backend new requests; requests already in flight finish normally.
+     *
+     * @return completes once nothing is in flight (immediately if already idle)
+     */
+    public synchronized CompletableFuture<Void> startDraining() {
+        if (!draining) {
+            drained = new CompletableFuture<>();
+            draining = true;
+        }
+        // Checked after the flag is set; see tryAcquire for why this order matters.
+        if (activeRequests.get() == 0) {
+            drained.complete(null);
+        }
+        return drained;
+    }
+
+    /** Put a draining backend back into rotation. */
+    public synchronized void stopDraining() {
+        draining = false;
     }
 
     /** Start the slow-start ramp from now. */
@@ -133,15 +165,49 @@ public final class Backend {
     }
 
     /**
-     * Call when a request starts being sent to this backend. Always pair with {@link #release()}
-     * in a finally block, or least-connections will think the backend is busy forever.
+     * Reserve an in-flight slot for a new request; false if the backend started draining.
+     *
+     * <p>Race this closes: request thread R picked this backend a moment before admin thread A
+     * started draining it. Both sides do "write my variable, then read the other's":
+     * <pre>
+     *   R: count++ ; if draining → count--, give up
+     *   A: draining = true ; if count == 0 → drained
+     * </pre>
+     * Because both variables are volatile/atomic (sequentially consistent), at least one thread
+     * sees the other's write: either R sees {@code draining} and backs off, or A sees the
+     * count ≥ 1 and waits for R's release. A can never declare "drained" while R proceeds.
+     * (Same idea as Dekker's mutual exclusion algorithm.)
      */
+    public boolean tryAcquire() {
+        activeRequests.incrementAndGet();
+        if (draining) {
+            release();
+            return false;
+        }
+        return true;
+    }
+
+    /** Unconditional acquire, for tests and callers that already decided. Pair with {@link #release()}. */
     public void acquire() {
         activeRequests.incrementAndGet();
     }
 
+    /**
+     * Always call exactly once per successful acquire, in a finally block.
+     *
+     * <p>Order matters: read {@code draining} first, <i>then</i> re-read the count. The tempting
+     * {@code if (decrementAndGet() == 0 && draining)} is wrong: the "zero" it saw can be stale by
+     * the time it reads the flag. Between the two, another request may have acquired legitimately
+     * (draining was still false for it), and we'd declare "drained" with that request in flight.
+     * DrainingTest#drainNeverCompletesWhileARequestHoldsASlot caught exactly this. Reading the flag
+     * before the count mirrors {@link #startDraining()} (set flag, then read count), so any request
+     * that passed the flag check is guaranteed to be visible in the count we read.
+     */
     public void release() {
         activeRequests.decrementAndGet();
+        if (draining && activeRequests.get() == 0) {
+            drained.complete(null);
+        }
     }
 
     /** Full target URI for a request path such as "/api/items?x=1". */
