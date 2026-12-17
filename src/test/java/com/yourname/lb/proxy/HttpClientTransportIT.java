@@ -58,9 +58,13 @@ class HttpClientTransportIT {
         }
 
         @Override
-        public void close() throws Exception {
+        public void close() throws IOException {
             ss.close();
-            thread.join(2000);
+            try {
+                thread.join(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
 
         private static void readRequest(BufferedReader in) throws IOException {

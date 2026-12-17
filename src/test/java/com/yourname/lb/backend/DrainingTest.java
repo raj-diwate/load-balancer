@@ -9,6 +9,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -62,14 +63,15 @@ class DrainingTest {
             Backend x = new Backend("x", URI.create("http://x:1"));
             AtomicBoolean stop = new AtomicBoolean();
             AtomicInteger violations = new AtomicInteger();
-            CompletableFuture<Void>[] drained = new CompletableFuture[1];
+            // AtomicReference, not an array slot: workers must see the future the moment it's set.
+            AtomicReference<CompletableFuture<Void>> drained = new AtomicReference<>();
 
             try (var pool = Executors.newFixedThreadPool(8)) {
                 for (int t = 0; t < 8; t++) {
                     pool.submit(() -> {
                         while (!stop.get()) {
                             if (x.tryAcquire()) {
-                                CompletableFuture<Void> d = drained[0];
+                                CompletableFuture<Void> d = drained.get();
                                 if (d != null && d.isDone()) {
                                     violations.incrementAndGet();
                                 }
@@ -80,8 +82,8 @@ class DrainingTest {
                     });
                 }
                 Thread.sleep(2);
-                drained[0] = x.startDraining();
-                drained[0].get(5, TimeUnit.SECONDS);
+                drained.set(x.startDraining());
+                drained.get().get(5, TimeUnit.SECONDS);
                 Thread.sleep(2);
                 stop.set(true);
             }
