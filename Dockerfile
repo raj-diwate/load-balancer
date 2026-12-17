@@ -20,7 +20,7 @@ EXPOSE 8080 9090
 
 # No curl in distroless: a tiny Java class does the check.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
-  CMD ["java", "-cp", "/app/load-balancer.jar", "com.yourname.lb.HealthProbe"]
+  CMD ["java", "-cp", "/app/load-balancer.jar", "io.github.raj_diwate.lb.HealthProbe"]
 
 # Container-aware heap sizing; TCP_NODELAY is set by the app itself (see NetworkDefaults).
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/load-balancer.jar"]

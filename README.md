@@ -31,6 +31,7 @@ No frameworks: `com.sun.net.httpserver` + `java.net.http` + virtual threads, abo
 - [What testing found](#what-testing-found)
 - [Known limitations and next steps](#known-limitations-and-next-steps)
 - [Project structure](#project-structure)
+- [License](#license)
 
 ---
 
@@ -103,6 +104,9 @@ stateDiagram-v2
 
 ### Run locally
 
+```bash
+git clone https://github.com/raj-diwate/load-balancer.git && cd load-balancer
+```
 ```bash
 mvn verify                     # build, 224 tests, coverage report in target/site/jacoco/
 ```
@@ -385,7 +389,7 @@ a failed port bind leaked threads; the access log halved throughput while synchr
 ## Project structure
 
 ```
-src/main/java/com/yourname/lb/
+src/main/java/io/github/raj_diwate/lb/
 ├── Main.java, LoadBalancer.java, LbOptions.java, HealthProbe.java
 ├── proxy/      ProxyServer, ProxyHandler, RetryExecutor, RetryPolicy, HeaderPolicy,
 │               HttpClientTransport (BackendTransport), StallWatchdog, PoolBackendSelector
@@ -401,3 +405,9 @@ demo-backends/  DemoBackend.java (single file, JDK only) + Dockerfile
 loadtest/       k6 scripts, failover demo, benchmark, results
 docker/         compose config, Prometheus config
 ```
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 Raj Diwate

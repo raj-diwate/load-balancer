@@ -4,17 +4,37 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.yourname</groupId>
+    <groupId>io.github.raj-diwate</groupId>
     <artifactId>load-balancer</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <packaging>jar</packaging>
     <name>load-balancer</name>
     <description>HTTP reverse proxy / load balancer with health checks (Java 21)</description>
+    <url>https://github.com/raj-diwate/load-balancer</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <name>Raj Diwate</name>
+            <url>https://github.com/raj-diwate</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <url>https://github.com/raj-diwate/load-balancer</url>
+        <connection>scm:git:https://github.com/raj-diwate/load-balancer.git</connection>
+    </scm>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <main.class>com.yourname.lb.Main</main.class>
+        <main.class>io.github.raj_diwate.lb.Main</main.class>
 
         <slf4j.version>2.0.16</slf4j.version>
         <logback.version>1.5.12</logback.version>

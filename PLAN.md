@@ -77,7 +77,7 @@ load-balancer/
 │   ├── DemoBackend.java           single-file JDK app, no dependencies
 │   └── Dockerfile
 └── src/
-    ├── main/java/com/<you>/lb/
+    ├── main/java/io/github/raj_diwate/lb/
     │   ├── Main.java
     │   ├── LoadBalancer.java      wires everything together, start/stop
     │   ├── config/      LbConfig (records), ConfigLoader, ConfigValidator, ConfigWatcher, ConfigReconciler
@@ -91,7 +91,7 @@ load-balancer/
     │   ├── admin/       AdminServer, AdminHandlers (JSON via Jackson)
     │   └── ratelimit/   TokenBucketRateLimiter (stage 9 extra)
     ├── main/resources/logback.xml
-    └── test/java/com/<you>/lb/...   unit tests (*Test) + integration tests (*IT)
+    └── test/java/io/github/raj_diwate/lb/...   unit tests (*Test) + integration tests (*IT)
 ```
 
 Dependencies (kept deliberately small):
