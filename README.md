@@ -174,7 +174,7 @@ its `HEALTHCHECK` uses a tiny Java probe because there is no `curl` to call.
 | Area | What it does |
 |---|---|
 | **Proxying** | Forwards method, path, query, headers and body; streams responses. Strips hop-by-hop headers (including any named in `Connection:`), adds `X-Forwarded-For/Proto/Host` and `X-Request-Id` (reuses a safe client id for tracing). Pooled keep-alive connections, connect and read timeouts, idle timeout on response bodies. |
-| **Strategies** | Round robin (lock-free), smooth weighted round robin (nginx's algorithm), least connections (weight-aware), consistent hashing (virtual nodes, IP-hash stickiness), power of two choices. Selected in config, swappable at runtime. |
+| **Strategies** | Round robin (lock-free), smooth weighted round robin (nginx's algorithm), least connections (weight-aware), consistent hashing (virtual nodes, IP-hash stickiness), power of two choices. One active at a time, chosen by you in config (never switched automatically), swappable at runtime; see [Choosing a strategy](#choosing-a-strategy). |
 | **Active health checks** | `GET /health` on every backend at an interval, in parallel on virtual threads, separate connection pool. Down after N failures, up after M successes (hysteresis). |
 | **Passive health checks** | Every real request's outcome feeds a per-backend circuit breaker (CLOSED → OPEN → HALF_OPEN). |
 | **Slow start** | A recovered or newly added backend ramps from 10% to 100% of its share. |
@@ -217,6 +217,43 @@ its `HEALTHCHECK` uses a tiny Java probe because there is no `curl` to call.
 Reloading applies the difference: new backends are added (in slow start), removed ones are
 **drained, then removed**, weight changes keep each backend's health and counters, a changed
 URL replaces the backend. Changes to "restart" settings are logged, never half-applied.
+
+### Choosing a strategy
+
+The five strategies are pluggable: they share one interface (`LoadBalancingStrategy`), so changing
+the algorithm is a config change, not a code change. **Only one is active at a time, and the
+operator chooses it** with `strategy:` in `config.yaml` (default `round-robin`). The load balancer
+never picks or switches the strategy by itself.
+
+- **Switch it live:** edit `strategy:` and save, or call `POST /admin/reload`. The new strategy is
+  swapped in atomically within about a second (`Config reload: strategy round-robin -> least-connections`);
+  in-flight requests finish with the old one. No restart, no dropped connections.
+- **Check it:** `GET /admin/status` (`"strategy"`) or `lb_info{strategy="..."}` on `/metrics`.
+- **A wrong name** stops startup with the list of valid names; during a reload the whole change is
+  rejected and the current strategy keeps running.
+
+What *is* automatic is the set of backends the strategy may choose from, decided per request:
+
+1. a valid sticky cookie (`sticky.mode: cookie`) sends the request to its pinned backend and skips the strategy;
+2. unhealthy, draining and circuit-open backends are removed;
+3. the configured strategy picks one of the rest;
+4. slow start may pass over a backend that has just recovered or been added;
+5. on a retry, the same strategy is asked again without the failed backend.
+
+In short: **you choose the rule; the system chooses the candidates.** Least connections and P2C
+react to live load, but within their own rule.
+
+| Situation | Strategy |
+|---|---|
+| Identical servers, requests of similar cost | `round-robin` |
+| Servers of different capacity | `weighted-round-robin` + `weight:` per backend |
+| Request cost varies a lot (5 ms vs 2 s) | `least-connections` |
+| The same client should reach the same server (local cache, sessions without cookies) | `consistent-hash` |
+| Large pool, or several LB instances in front of one pool | `p2c` |
+
+Switching to or from `consistent-hash` remaps clients to backends, so per-server caches warm up
+again. Choosing the strategy automatically from latency and error metrics is listed under
+[Known limitations and next steps](#known-limitations-and-next-steps).
 
 ---
 
@@ -380,6 +417,10 @@ a failed port bind leaked threads; the access log halved throughput while synchr
 - **The health check timeout and circuit breaker settings need a restart** to change.
 - **Retries have no global budget.** Under a widespread outage every request may be tried up to
   1 + maxRetries times (a retry budget, e.g. "retries ≤ 20% of requests", would bound that).
+- **The strategy is never chosen automatically.** That is deliberate: a fixed, operator-chosen rule is
+  predictable and easy to test. An adaptive mode could switch strategies from the per-backend latency and
+  error metrics, or a latency-aware strategy (EWMA of response time) could be added; either would need
+  hysteresis to avoid flapping, and switching away from `consistent-hash` loses client affinity.
 - **Runtime admin changes aren't persisted** (by design: config.yaml is the source of truth).
 - **Without `sticky.secret`, cookies don't survive a restart** or work across several LB instances.
 - **Docker image build:** the jar is built by Maven outside the image (`mvn package`), then copied in.
